@@ -7,6 +7,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- Searches no longer skip plugins that lack the requested category. qBittorrent
+  drops a plugin that does not list `tv` (or `movies`), so four of seven plugins
+  never ran for shows; they now search `all` in a second job and the scope
+  filters keep the matching releases (MickMarch/medialab#182). Patterns searched
+  at once are capped so the jobs in flight stay within qBittorrent's limit of
+  five, and finished search jobs are deleted instead of piling up.
+
 ## [1.27.1] - 2026-11-20
 
 ### Fixed
