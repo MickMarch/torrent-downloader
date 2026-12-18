@@ -1,9 +1,11 @@
 """qBittorrent Web API client: connection, transfer management, and plugin-based search."""
 
 import re
+import threading
 import time
-from collections.abc import Sequence
+from collections.abc import Iterator, Sequence
 from concurrent.futures import ThreadPoolExecutor
+from contextlib import contextmanager
 from contextvars import ContextVar
 from typing import Any
 
@@ -55,6 +57,16 @@ SEARCH_STATUS_TOTAL_KEY: str = "total"
 POLL_INTERVAL_SECONDS: float = 1.0
 EMPTY_SEEDER_COUNT: int = 0
 DEFAULT_SEARCH_ID: int = 0
+SEARCH_ALL: str = "all"
+"""qBittorrent's word for every plugin and for every category."""
+QB_MAX_CONCURRENT_SEARCHES: int = 5
+"""qBittorrent answers 409 to a search started while this many are running."""
+PLUGIN_ENABLED_KEY: str = "enabled"
+PLUGIN_CATEGORIES_KEY: str = "supportedCategories"
+PLUGIN_CATEGORY_ID_KEY: str = "id"
+PLUGIN_NAME_KEY: str = "name"
+
+PluginGroup = tuple[list[str], str]
 RES_4K_KEYS: set[str] = {"4k", "2160p"}
 RES_1080_KEYS: set[str] = {"1080p"}
 RES_720_KEYS: set[str] = {"720p"}
@@ -353,6 +365,7 @@ def execute_plugin_search(
     query: str,
     category: str,
     timeout_seconds: int | None = None,
+    groups: list[PluginGroup] | None = None,
 ) -> list[dict[str, Any]]:
     """Runs the qBittorrent plugin search loop and returns raw results.
 
@@ -363,42 +376,144 @@ def execute_plugin_search(
     timeout: int = config.search_timeout_seconds if timeout_seconds is None else timeout_seconds
     search_progress.start(query, category)
     try:
-        return _run_plugin_search(client, query, category, timeout)
+        if groups is None:
+            groups = plugin_groups(list(client.search_plugins()), category)
+        return _run_plugin_search(client, query, category, timeout, groups)
     finally:
         search_progress.finish(query, category)
 
 
-def _run_plugin_search(
-    client: qbittorrentapi.Client, query: str, category: str, timeout: int
-) -> list[dict[str, Any]]:
-    search_job: dict[str, Any] = client.search_start(
-        pattern=query, plugins="all", category=category
-    )
+def plugin_groups(plugins: Sequence[dict[str, Any]], category: str) -> list[PluginGroup]:
+    """Which enabled plugins search ``category`` and which search ``all``.
 
-    search_id: int = search_job.get("id", DEFAULT_SEARCH_ID)
+    qBittorrent silently skips a plugin that does not list the requested
+    category, so those plugins search every category instead and the scope
+    filters downstream keep only matching releases. An empty plugin list
+    falls back to qBittorrent's own ``all`` plugins selector."""
+    supporting: list[str] = []
+    others: list[str] = []
+    for item in plugins:
+        if not item.get(PLUGIN_ENABLED_KEY):
+            continue
+        categories = {
+            c.get(PLUGIN_CATEGORY_ID_KEY) if isinstance(c, dict) else c
+            for c in item.get(PLUGIN_CATEGORIES_KEY, [])
+        }
+        (supporting if category in categories else others).append(str(item[PLUGIN_NAME_KEY]))
+    if not supporting and not others:
+        return [([SEARCH_ALL], category)]
+    if category == SEARCH_ALL:
+        return [(supporting + others, SEARCH_ALL)]
+    groups: list[PluginGroup] = []
+    if supporting:
+        groups.append((supporting, category))
+    if others:
+        groups.append((others, SEARCH_ALL))
+    return groups
+
+
+class SearchSlots:
+    """Process-wide budget of running qBittorrent search jobs, shared by every
+    caller (web, bot, follow poll), so concurrent requests stay under the 409 cap.
+    A claim takes all its slots at once, so two callers each holding part of
+    what they need can never wait on each other."""
+
+    def __init__(self, capacity: int) -> None:
+        self._capacity = capacity
+        self._free = capacity
+        self._changed = threading.Condition()
+
+    @contextmanager
+    def claim(self, count: int) -> Iterator[None]:
+        wanted = min(count, self._capacity)
+        with self._changed:
+            self._changed.wait_for(lambda: self._free >= wanted)
+            self._free -= wanted
+        try:
+            yield
+        finally:
+            with self._changed:
+                self._free += wanted
+                self._changed.notify_all()
+
+
+search_slots = SearchSlots(QB_MAX_CONCURRENT_SEARCHES)
+
+
+def _quietly(action: str, search_id: int, call: Any) -> None:
+    """Cleanup must not mask the search outcome or skip the remaining jobs."""
+    try:
+        call(search_id=search_id)
+    except Exception as exc:
+        app_logger.warning(f"Search {action} for job {search_id} failed: {exc}")
+
+
+def _run_plugin_search(
+    client: qbittorrentapi.Client,
+    query: str,
+    category: str,
+    timeout: int,
+    groups: list[PluginGroup],
+) -> list[dict[str, Any]]:
+    search_ids: list[int] = []
+    with search_slots.claim(len(groups)):
+        try:
+            return _poll_groups(client, query, category, timeout, groups, search_ids)
+        finally:
+            for search_id in search_ids:
+                _quietly("delete", search_id, client.search_delete)
+
+
+def _poll_groups(
+    client: qbittorrentapi.Client,
+    query: str,
+    category: str,
+    timeout: int,
+    groups: list[PluginGroup],
+    search_ids: list[int],
+) -> list[dict[str, Any]]:
+    """Start one job per group, poll them to completion or timeout, collect
+    results. ``search_ids`` is filled as jobs start so the caller deletes every
+    job that started, even when a later start fails."""
+    for names, group_category in groups:
+        job: dict[str, Any] = client.search_start(
+            pattern=query, plugins=names, category=group_category
+        )
+        search_ids.append(int(job.get("id", DEFAULT_SEARCH_ID)))
+    running: set[int] = set(search_ids)
+    totals: dict[int, int] = {}
     start_time: float = time.time()
 
-    while True:
-        elapsed: float = time.time() - start_time
-        if elapsed >= timeout:
+    while running:
+        if time.time() - start_time >= timeout:
             app_logger.info(f"Search timeout reached ({timeout}s). Terminating hanging plugins.")
-            client.search_stop(search_id=search_id)
+            for search_id in running:
+                _quietly("stop", search_id, client.search_stop)
             break
 
-        status: list[dict[str, Any]] = client.search_status(search_id=search_id)
-        if status:
-            search_progress.update(
-                query, category, results=int(status[0].get(SEARCH_STATUS_TOTAL_KEY, 0))
-            )
+        for search_id in list(running):
+            status: list[dict[str, Any]] = client.search_status(search_id=search_id)
+            if not status:
+                continue
+            totals[search_id] = int(status[0].get(SEARCH_STATUS_TOTAL_KEY, 0))
             if status[0].get("status") == SEARCH_COMPLETION_STATUS:
-                break
+                running.discard(search_id)
+        search_progress.update(query, category, results=sum(totals.values()))
+        if running:
+            time.sleep(POLL_INTERVAL_SECONDS)
 
-        time.sleep(POLL_INTERVAL_SECONDS)
-
-    results: Any = client.search_results(search_id=search_id, limit=0)
-    found: list[dict[str, Any]] = results.get("results", [])
+    found: list[dict[str, Any]] = []
+    for search_id in search_ids:
+        results: Any = client.search_results(search_id=search_id, limit=0)
+        found.extend(results.get("results", []))
     search_progress.update(query, category, results=len(found))
     return found
+
+
+def pattern_workers(*, pending: int, groups: int, concurrency: int) -> int:
+    """Patterns searched at once. Each pattern runs one qBittorrent job per
+    plugin group, and the jobs in flight must stay within qBittorrent's cap."""
+    return max(1, min(concurrency, pending, QB_MAX_CONCURRENT_SEARCHES // max(1, groups)))
 
 
 def _pattern_cache_key(pattern: str, category: str) -> str:
@@ -431,17 +546,20 @@ def run_pattern_searches(
             pending.append(pattern)
     if not pending:
         return results
+    groups = plugin_groups(list(client.search_plugins()), category)
 
     def run(pattern: str) -> list[dict[str, Any]]:
         app_logger.info(f"Initiating new search for pattern: '{pattern}' category: '{category}'")
-        found = execute_plugin_search(client, pattern, category, timeout_override)
+        found = execute_plugin_search(client, pattern, category, timeout_override, groups)
         app_logger.info(f"Search for '{pattern}' found {len(found)} results.")
         app_cache.set(
             _pattern_cache_key(pattern, category), found, expire=config.cache_expiration_seconds
         )
         return found
 
-    workers = max(1, min(config.search_concurrency, len(pending)))
+    workers = pattern_workers(
+        pending=len(pending), groups=len(groups), concurrency=config.search_concurrency
+    )
     with ThreadPoolExecutor(max_workers=workers) as pool:
         for pattern, found in zip(pending, pool.map(run, pending), strict=True):
             results[pattern] = found

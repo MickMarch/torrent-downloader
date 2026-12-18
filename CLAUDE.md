@@ -49,7 +49,10 @@ tmdb_id}` is cached against it for the orchestrator's
 `GET /transfers/{hash}/info` at completion time.
 
 **Search pipeline:** `search_torrents` (scope-aware pattern + cache key,
-category from `media_type`) -> `execute_plugin_search` -> `filter_and_sort_results`
+category from `media_type`) -> `execute_plugin_search` (one qBittorrent job per
+`plugin_groups` group: plugins listing the category search it, the rest search
+`all`; `pattern_workers` keeps jobs in flight within qBittorrent's cap of five)
+-> `filter_and_sort_results`
 (drop below min seeders, keep any addable source, sort by seeders) ->
 `annotate_and_filter` (stamp `languages`/`multiAudio` from the name, apply
 `AUDIO_LANGUAGE_FILTER` against `TARGET_LANGUAGE`) -> `filter_by_scope`
