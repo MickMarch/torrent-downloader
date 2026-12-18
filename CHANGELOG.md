@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.27.2] - 2026-12-18
+
 ### Fixed
 
 - Searches no longer skip plugins that lack the requested category. qBittorrent
