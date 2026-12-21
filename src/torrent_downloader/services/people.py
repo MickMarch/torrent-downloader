@@ -72,12 +72,39 @@ FIELD_GENRE_IDS: str = "genre_ids"
 FIELD_KNOWN_FOR: str = "known_for"
 FIELD_CAST: str = "cast"
 FIELD_CREW: str = "crew"
+FIELD_CREATED_BY: str = "created_by"
+FIELD_EPISODE_RUN_TIME: str = "episode_run_time"
+FIELD_LAST_EPISODE: str = "last_episode_to_air"
+FIELD_RUNTIME: str = "runtime"
+FIELD_TAGLINE: str = "tagline"
+FIELD_OVERVIEW: str = "overview"
+FIELD_GENRES: str = "genres"
+FIELD_STATUS: str = "status"
+FIELD_VOTE_AVERAGE: str = "vote_average"
+FIELD_POSTER_PATH: str = "poster_path"
+FIELD_BACKDROP_PATH: str = "backdrop_path"
+FIELD_ORIGINAL_LANGUAGE: str = "original_language"
+FIELD_PRODUCTION_COMPANIES: str = "production_companies"
+FIELD_NETWORKS: str = "networks"
+FIELD_NUMBER_OF_SEASONS: str = "number_of_seasons"
+FIELD_NUMBER_OF_EPISODES: str = "number_of_episodes"
+FIELD_BUDGET: str = "budget"
+FIELD_REVENUE: str = "revenue"
+FIELD_POPULARITY: str = "popularity"
+FIELD_BIOGRAPHY: str = "biography"
+FIELD_BIRTHDAY: str = "birthday"
+FIELD_DEATHDAY: str = "deathday"
+FIELD_PLACE_OF_BIRTH: str = "place_of_birth"
+FIELD_KNOWN_FOR_DEPARTMENT: str = "known_for_department"
+PARAM_QUERY: str = "query"
+FIELD_PAGE: str = "page"
+FIELD_TOTAL_PAGES: str = "total_pages"
+FIELD_TOTAL_RESULTS: str = "total_results"
 
 # Multiple roles or jobs of one person on one show, in a cast or crew entry.
 ROLE_JOIN: str = " / "
 # Distinct parts of one person on one title in a filmography (acted and produced).
 CREDIT_ROLE_JOIN: str = "; "
-KEY_CREW_JOB_JOIN: str = ", "
 KNOWN_FOR_LIMIT: int = 3
 SHOW_EXECUTIVE_PRODUCERS_SHOWN: int = 3
 
@@ -142,8 +169,8 @@ def _merge_key_crew(members: list[CrewMember]) -> list[CrewMember]:
         existing = merged.get(member.person_id)
         if existing is None:
             merged[member.person_id] = member
-        elif member.job not in existing.job.split(KEY_CREW_JOB_JOIN):
-            existing.job = f"{existing.job}{KEY_CREW_JOB_JOIN}{member.job}"
+        elif member.job not in existing.job.split(ROLE_JOIN):
+            existing.job = f"{existing.job}{ROLE_JOIN}{member.job}"
     return list(merged.values())
 
 
@@ -190,12 +217,18 @@ def _show_people(
         return any(j.get(FIELD_JOB) == job for j in entry.get(FIELD_JOBS, []))
 
     crew_raw: list[dict[str, Any]] = credits.get(FIELD_CREW, [])
+    creators: list[dict[str, Any]] = raw.get(FIELD_CREATED_BY) or []
+    creator_ids = {creator.get(FIELD_ID) for creator in creators}
     producers = sorted(
-        (e for e in crew_raw if has_job(e, JOB_EXECUTIVE_PRODUCER)),
+        (
+            e
+            for e in crew_raw
+            if has_job(e, JOB_EXECUTIVE_PRODUCER) and e.get(FIELD_ID) not in creator_ids
+        ),
         key=lambda e: e.get(FIELD_TOTAL_EPISODE_COUNT) or 0,
         reverse=True,
     )[:SHOW_EXECUTIVE_PRODUCERS_SHOWN]
-    key: list[CrewMember] = [_crew_member(c, JOB_CREATOR) for c in raw.get("created_by") or []]
+    key: list[CrewMember] = [_crew_member(c, JOB_CREATOR) for c in creators]
     key += [_crew_member(e, JOB_EXECUTIVE_PRODUCER) for e in producers]
     key += [_crew_member(e, JOB_COMPOSER) for e in crew_raw if has_job(e, JOB_COMPOSER)]
     cast = [
@@ -215,11 +248,11 @@ def _show_people(
 
 
 def _show_runtime(raw: dict[str, Any]) -> int | None:
-    runtimes: list[int] = raw.get("episode_run_time") or []
+    runtimes: list[int] = raw.get(FIELD_EPISODE_RUN_TIME) or []
     if runtimes:
         return runtimes[0]
-    last: dict[str, Any] = raw.get("last_episode_to_air") or {}
-    return last.get("runtime")
+    last: dict[str, Any] = raw.get(FIELD_LAST_EPISODE) or {}
+    return last.get(FIELD_RUNTIME)
 
 
 def _to_title(raw: dict[str, Any], media_type: MediaType) -> TitleDetail:
@@ -230,22 +263,22 @@ def _to_title(raw: dict[str, Any], media_type: MediaType) -> TitleDetail:
         tmdb_id=raw[FIELD_ID],
         title=raw.get(TITLE_FIELD_BY_MEDIA_TYPE[media_type]) or "",
         year=_year(raw, media_type),
-        tagline=raw.get("tagline") or "",
-        overview=raw.get("overview") or "",
-        genres=_names(raw.get("genres")),
-        runtime_minutes=raw.get("runtime") if is_movie else _show_runtime(raw),
-        status=raw.get("status") or "",
-        vote_average=raw.get("vote_average") or 0.0,
+        tagline=raw.get(FIELD_TAGLINE) or "",
+        overview=raw.get(FIELD_OVERVIEW) or "",
+        genres=_names(raw.get(FIELD_GENRES)),
+        runtime_minutes=raw.get(FIELD_RUNTIME) if is_movie else _show_runtime(raw),
+        status=raw.get(FIELD_STATUS) or "",
+        vote_average=raw.get(FIELD_VOTE_AVERAGE) or 0.0,
         certification=_movie_certification(raw) if is_movie else _show_certification(raw),
-        poster_path=raw.get("poster_path"),
-        backdrop_path=raw.get("backdrop_path"),
-        original_language=raw.get("original_language") or "",
-        production_companies=_names(raw.get("production_companies")),
-        networks=[] if is_movie else _names(raw.get("networks")),
-        seasons=None if is_movie else raw.get("number_of_seasons"),
-        episodes=None if is_movie else raw.get("number_of_episodes"),
-        budget=(raw.get("budget") or 0) if is_movie else 0,
-        revenue=(raw.get("revenue") or 0) if is_movie else 0,
+        poster_path=raw.get(FIELD_POSTER_PATH),
+        backdrop_path=raw.get(FIELD_BACKDROP_PATH),
+        original_language=raw.get(FIELD_ORIGINAL_LANGUAGE) or "",
+        production_companies=_names(raw.get(FIELD_PRODUCTION_COMPANIES)),
+        networks=[] if is_movie else _names(raw.get(FIELD_NETWORKS)),
+        seasons=None if is_movie else raw.get(FIELD_NUMBER_OF_SEASONS),
+        episodes=None if is_movie else raw.get(FIELD_NUMBER_OF_EPISODES),
+        budget=(raw.get(FIELD_BUDGET) or 0) if is_movie else 0,
+        revenue=(raw.get(FIELD_REVENUE) or 0) if is_movie else 0,
         key_crew=key_crew,
         cast=cast,
         crew=crew,
@@ -293,10 +326,10 @@ def _person_credits(combined: dict[str, Any]) -> list[PersonCredit]:
                     tmdb_id=entry[FIELD_ID],
                     title=entry.get(TITLE_FIELD_BY_MEDIA_TYPE[media_type]) or "",
                     year=_year(entry, media_type),
-                    poster_path=entry.get("poster_path"),
-                    overview=entry.get("overview") or "",
-                    vote_average=entry.get("vote_average") or 0.0,
-                    popularity=entry.get("popularity") or 0.0,
+                    poster_path=entry.get(FIELD_POSTER_PATH),
+                    overview=entry.get(FIELD_OVERVIEW) or "",
+                    vote_average=entry.get(FIELD_VOTE_AVERAGE) or 0.0,
+                    popularity=entry.get(FIELD_POPULARITY) or 0.0,
                 )
                 parts[key] = []
             role: str = entry.get(role_field) or ""
@@ -320,11 +353,11 @@ def get_person_detail(person_id: int) -> PersonDetail:
         person_id=raw[FIELD_ID],
         name=raw.get(FIELD_NAME) or "",
         profile_path=raw.get(FIELD_PROFILE_PATH),
-        biography=raw.get("biography") or "",
-        birthday=raw.get("birthday"),
-        deathday=raw.get("deathday"),
-        place_of_birth=raw.get("place_of_birth"),
-        known_for_department=raw.get("known_for_department") or "",
+        biography=raw.get(FIELD_BIOGRAPHY) or "",
+        birthday=raw.get(FIELD_BIRTHDAY),
+        deathday=raw.get(FIELD_DEATHDAY),
+        place_of_birth=raw.get(FIELD_PLACE_OF_BIRTH),
+        known_for_department=raw.get(FIELD_KNOWN_FOR_DEPARTMENT) or "",
         credits=_person_credits(raw.get(APPEND_COMBINED_CREDITS) or {}),
     )
     app_cache.set(key, result.model_dump(mode="json"), expire=config.people_cache_seconds)
@@ -353,21 +386,21 @@ def search_people(query: str, page: int) -> PeopleSearchResponse:
     cached = app_cache.get(key)
     if cached is not None:
         return PeopleSearchResponse.model_validate(cached)
-    raw = _tmdb_get(ENDPOINT_SEARCH_PERSON, {"query": query.strip(), "page": page})
+    raw = _tmdb_get(ENDPOINT_SEARCH_PERSON, {PARAM_QUERY: query.strip(), FIELD_PAGE: page})
     result = PeopleSearchResponse(
         results=[
             PersonHit(
                 person_id=hit[FIELD_ID],
                 name=hit.get(FIELD_NAME) or "",
                 profile_path=hit.get(FIELD_PROFILE_PATH),
-                known_for_department=hit.get("known_for_department") or "",
+                known_for_department=hit.get(FIELD_KNOWN_FOR_DEPARTMENT) or "",
                 known_for=_known_for_titles(hit),
             )
             for hit in raw.get(FIELD_RESULTS, [])
         ],
-        page=raw.get("page") or page,
-        total_pages=raw.get("total_pages") or 0,
-        total_results=raw.get("total_results") or 0,
+        page=raw.get(FIELD_PAGE) or page,
+        total_pages=raw.get(FIELD_TOTAL_PAGES) or 0,
+        total_results=raw.get(FIELD_TOTAL_RESULTS) or 0,
     )
     app_cache.set(key, result.model_dump(mode="json"), expire=config.cache_expiration_seconds)
     return result

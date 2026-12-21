@@ -88,6 +88,10 @@ class TestShow:
         assert title.key_crew[0].job == "Creator"
         creators = [m.name for m in title.key_crew if m.job == "Creator"]
         assert "Bill Lawrence" in creators
+        producer_ids = [m.person_id for m in title.key_crew if m.job == "Executive Producer"]
+        creator_ids = {m.person_id for m in title.key_crew if m.job == "Creator"}
+        assert len(producer_ids) == people.SHOW_EXECUTIVE_PRODUCERS_SHOWN
+        assert not set(producer_ids) & creator_ids
         assert title.seasons and title.episodes
         assert title.networks
 
@@ -187,6 +191,10 @@ class TestRoutes:
         mocker.patch.object(people, "_tmdb_get", side_effect=TmdbNotFoundError("gone"))
         resp = client.get("/api/v1/search/tmdb/person/1")
         assert resp.status_code == fastapi_status.HTTP_404_NOT_FOUND
+
+    def test_blank_people_query_is_422(self, client: Any) -> None:
+        resp = client.get("/api/v1/search/tmdb/people", params={"query": "   "})
+        assert resp.status_code == fastapi_status.HTTP_422_UNPROCESSABLE_CONTENT
 
     def test_tmdb_down_is_503(self, client: Any, mocker: MockerFixture) -> None:
         mocker.patch.object(people, "_tmdb_get", side_effect=TmdbUnavailableError("down"))

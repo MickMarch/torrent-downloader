@@ -513,6 +513,12 @@ def api_search_people(
     page: int = Query(default=TMDB_FIRST_PAGE, ge=TMDB_FIRST_PAGE, le=TMDB_MAX_PAGE),
 ) -> PeopleSearchResponse:
     """People by name, with up to three titles each is known for."""
+    if not query.strip():
+        raise AppException(
+            status_code=fastapi_status.HTTP_422_UNPROCESSABLE_CONTENT,
+            code=ErrorCode.INVALID_INPUT,
+            detail="A name to search for is required.",
+        )
     try:
         return search_people(query, page)
     except TmdbUnavailableError as error:

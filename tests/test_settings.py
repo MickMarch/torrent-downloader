@@ -97,6 +97,14 @@ class TestApply:
         rt.set("discover_cache_seconds", 7200)
         assert cfg.discover_cache_seconds == 7200
 
+    def test_people_cache_seconds_bounds(self, tmp_path: Path) -> None:
+        cfg, rt, _ = _runtime(tmp_path)
+        view = rt.view("people_cache_seconds")
+        assert view.default == 604800
+        assert (view.min, view.max) == (3600, 2592000)
+        rt.set("people_cache_seconds", 7200)
+        assert cfg.people_cache_seconds == 7200
+
     def test_unreadable_store_means_no_overrides(self, tmp_path: Path) -> None:
         path = tmp_path / "settings.json"
         path.write_text("{not json")
