@@ -149,6 +149,28 @@ class TestPerson:
         credits = {c.title: c for c in people.get_person_detail(TOM_HANKS_ID).credits}
         assert credits["Life with Bonnie"].guest is False
 
+    @pytest.mark.parametrize(
+        ("parts", "guest"),
+        [
+            ([{"episode_count": 2}], True),
+            ([{"episode_count": 3}], False),
+            ([{}], False),
+            ([{"episode_count": 2}, {"episode_count": 2}], False),
+        ],
+    )
+    def test_guest_episode_rule(
+        self, mocker: MockerFixture, parts: list[dict[str, Any]], guest: bool
+    ) -> None:
+        payload = copy.deepcopy(FIXTURES["person"])
+        combined = payload["combined_credits"]
+        bonnie = next(c for c in combined["cast"] if c.get("name") == "Life with Bonnie")
+        combined["cast"].remove(bonnie)
+        base = {k: v for k, v in bonnie.items() if k != "episode_count"}
+        combined["cast"].extend({**base, **part} for part in parts)
+        _tmdb(mocker, payload)
+        credits = {c.title: c for c in people.get_person_detail(TOM_HANKS_ID).credits}
+        assert credits["Life with Bonnie"].guest is guest
+
     def test_details(self, mocker: MockerFixture) -> None:
         _tmdb(mocker, FIXTURES["person"])
         person = people.get_person_detail(TOM_HANKS_ID)

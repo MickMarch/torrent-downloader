@@ -314,14 +314,13 @@ def _is_appearance(entry: dict[str, Any]) -> bool:
     return bool(APPEARANCE_GENRES & set(entry.get(FIELD_GENRE_IDS) or []))
 
 
-def _is_guest_part(entry: dict[str, Any], media_type: MediaType, section: str) -> bool:
+def _guest_episodes(entry: dict[str, Any], media_type: MediaType, section: str) -> int | None:
+    """Episodes of a TV acting part, or None for a part that is never a guest
+    one (crew, a movie, or an unknown episode count)."""
     episodes = entry.get(FIELD_EPISODE_COUNT)
-    return (
-        media_type is MediaType.SHOW
-        and section == FIELD_CAST
-        and isinstance(episodes, int)
-        and episodes <= GUEST_EPISODE_MAX
-    )
+    if media_type is MediaType.SHOW and section == FIELD_CAST and isinstance(episodes, int):
+        return episodes
+    return None
 
 
 def _person_credits(combined: dict[str, Any]) -> list[PersonCredit]:
@@ -330,6 +329,7 @@ def _person_credits(combined: dict[str, Any]) -> list[PersonCredit]:
     merged: dict[tuple[MediaType, int], PersonCredit] = {}
     parts: dict[tuple[MediaType, int], list[str]] = {}
     substantial: set[tuple[MediaType, int]] = set()
+    guest_episodes: dict[tuple[MediaType, int], int] = {}
     for section, role_field in ((FIELD_CAST, FIELD_CHARACTER), (FIELD_CREW, FIELD_JOB)):
         for entry in combined.get(section, []):
             media_type = MEDIA_TYPE_BY_TMDB_TYPE.get(entry.get(FIELD_MEDIA_TYPE) or "")
@@ -348,14 +348,17 @@ def _person_credits(combined: dict[str, Any]) -> list[PersonCredit]:
                     popularity=entry.get(FIELD_POPULARITY) or 0.0,
                 )
                 parts[key] = []
-            if not _is_guest_part(entry, media_type, section):
+            episodes = _guest_episodes(entry, media_type, section)
+            if episodes is None:
                 substantial.add(key)
+            else:
+                guest_episodes[key] = guest_episodes.get(key, 0) + episodes
             role: str = entry.get(role_field) or ""
             if role and role not in parts[key]:
                 parts[key].append(role)
     for key, credit in merged.items():
         credit.roles = CREDIT_ROLE_JOIN.join(parts[key])
-        credit.guest = key not in substantial
+        credit.guest = key not in substantial and guest_episodes.get(key, 0) <= GUEST_EPISODE_MAX
     return list(merged.values())
 
 
