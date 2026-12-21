@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- Person credits carry `guest`: a TV acting credit of at most two episodes with
+  no other part on the show (MickMarch/medialab#195). Cached person entries
+  from before are not reused.
+
 ## [1.28.0] - 2026-12-21
 
 ### Added
