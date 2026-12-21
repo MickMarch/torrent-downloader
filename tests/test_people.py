@@ -1,0 +1,205 @@
+"""Title detail, person and people search from TMDB (MickMarch/medialab#191).
+
+Fixtures are real TMDB responses recorded on 2026-12-21 and trimmed.
+"""
+
+import copy
+import json
+from pathlib import Path
+from typing import Any
+
+import pytest
+from fastapi import status as fastapi_status
+from medialab_contracts import MediaType
+from pytest_mock import MockerFixture
+
+from torrent_downloader.services import people
+from torrent_downloader.services.tmdb import TmdbNotFoundError, TmdbUnavailableError
+
+FIXTURES: dict[str, Any] = json.loads(
+    (Path(__file__).parent / "fixtures" / "tmdb_people.json").read_text(encoding="utf-8")
+)
+DUNE_ID = 693134
+TED_LASSO_ID = 97546
+TOM_HANKS_ID = 31
+TALK_SHOWS = {"This Morning", "Inside the Actors Studio"}
+
+
+@pytest.fixture(autouse=True)
+def empty_cache(mocker: MockerFixture) -> dict[Any, Any]:
+    store: dict[Any, Any] = {}
+    mocker.patch.object(people.app_cache, "get", side_effect=lambda key: store.get(key))
+    mocker.patch.object(
+        people.app_cache, "set", side_effect=lambda key, value, expire: store.update({key: value})
+    )
+    return store
+
+
+def _tmdb(mocker: MockerFixture, payload: dict[str, Any]) -> Any:
+    return mocker.patch.object(people, "_tmdb_get", return_value=copy.deepcopy(payload))
+
+
+class TestMovie:
+    def test_one_call_with_credits_appended(self, mocker: MockerFixture) -> None:
+        get = _tmdb(mocker, FIXTURES["movie"])
+        people.get_title_detail(MediaType.MOVIE, DUNE_ID)
+        path, params = get.call_args.args
+        assert path == f"movie/{DUNE_ID}"
+        assert "credits" in params["append_to_response"]
+
+    def test_maps_details(self, mocker: MockerFixture) -> None:
+        _tmdb(mocker, FIXTURES["movie"])
+        title = people.get_title_detail(MediaType.MOVIE, DUNE_ID)
+        assert title.title == "Dune: Part Two"
+        assert title.year == "2024"
+        assert title.runtime_minutes == FIXTURES["movie"]["runtime"]
+        assert title.genres and title.production_companies
+        assert title.certification == "PG-13"
+
+    def test_key_crew_in_role_order_with_director_first(self, mocker: MockerFixture) -> None:
+        _tmdb(mocker, FIXTURES["movie"])
+        title = people.get_title_detail(MediaType.MOVIE, DUNE_ID)
+        assert title.key_crew[0].name == "Denis Villeneuve"
+        assert title.key_crew[0].job.startswith("Director")
+        assert "Screenplay" in title.key_crew[0].job
+        ids = [member.person_id for member in title.key_crew]
+        assert len(ids) == len(set(ids))
+
+    def test_cast_in_billing_order(self, mocker: MockerFixture) -> None:
+        _tmdb(mocker, FIXTURES["movie"])
+        cast = people.get_title_detail(MediaType.MOVIE, DUNE_ID).cast
+        assert [member.order for member in cast] == sorted(member.order for member in cast)
+        assert cast[0].character
+
+
+class TestShow:
+    def test_one_call_with_aggregate_credits(self, mocker: MockerFixture) -> None:
+        get = _tmdb(mocker, FIXTURES["tv"])
+        people.get_title_detail(MediaType.SHOW, TED_LASSO_ID)
+        path, params = get.call_args.args
+        assert path == f"tv/{TED_LASSO_ID}"
+        assert "aggregate_credits" in params["append_to_response"]
+
+    def test_roles_joined_and_creators_first(self, mocker: MockerFixture) -> None:
+        _tmdb(mocker, FIXTURES["tv"])
+        title = people.get_title_detail(MediaType.SHOW, TED_LASSO_ID)
+        assert title.cast[0].character == "Ted Lasso"
+        assert title.cast[0].episode_count
+        assert title.key_crew[0].job == "Creator"
+        creators = [m.name for m in title.key_crew if m.job == "Creator"]
+        assert "Bill Lawrence" in creators
+        assert title.seasons and title.episodes
+        assert title.networks
+
+
+class TestPerson:
+    def test_one_call_with_combined_credits(self, mocker: MockerFixture) -> None:
+        get = _tmdb(mocker, FIXTURES["person"])
+        people.get_person_detail(TOM_HANKS_ID)
+        path, params = get.call_args.args
+        assert path == f"person/{TOM_HANKS_ID}"
+        assert params["append_to_response"] == "combined_credits"
+
+    def test_talk_and_news_appearances_are_dropped(self, mocker: MockerFixture) -> None:
+        _tmdb(mocker, FIXTURES["person"])
+        titles = {credit.title for credit in people.get_person_detail(TOM_HANKS_ID).credits}
+        assert not titles & TALK_SHOWS
+        assert {"Forrest Gump", "Family Ties"} <= titles
+
+    def test_cast_and_crew_on_one_title_merge(self, mocker: MockerFixture) -> None:
+        payload = copy.deepcopy(FIXTURES["person"])
+        gump = next(
+            c for c in payload["combined_credits"]["cast"] if c.get("title") == "Forrest Gump"
+        )
+        payload["combined_credits"]["crew"].append(
+            {**gump, "job": "Producer", "department": "Production"}
+        )
+        _tmdb(mocker, payload)
+        credits = people.get_person_detail(TOM_HANKS_ID).credits
+        gumps = [c for c in credits if c.title == "Forrest Gump"]
+        assert len(gumps) == 1
+        assert "Forrest Gump" in gumps[0].roles and "Producer" in gumps[0].roles
+
+    def test_two_jobs_on_one_show_merge(self, mocker: MockerFixture) -> None:
+        _tmdb(mocker, FIXTURES["person"])
+        credits = people.get_person_detail(TOM_HANKS_ID).credits
+        moon = [c for c in credits if c.title == "From the Earth to the Moon"]
+        assert len(moon) == 1
+        assert moon[0].media_type is MediaType.SHOW
+        assert "Director" in moon[0].roles and "Writer" in moon[0].roles
+
+    def test_details(self, mocker: MockerFixture) -> None:
+        _tmdb(mocker, FIXTURES["person"])
+        person = people.get_person_detail(TOM_HANKS_ID)
+        assert person.name == "Tom Hanks"
+        assert person.known_for_department == "Acting"
+        assert person.birthday
+
+
+class TestPeopleSearch:
+    def test_maps_hits_with_up_to_three_known_titles(self, mocker: MockerFixture) -> None:
+        get = _tmdb(mocker, FIXTURES["search_person"])
+        found = people.search_people("chris", 1)
+        path, params = get.call_args.args
+        assert path == "search/person"
+        assert params["query"] == "chris"
+        assert found.results[0].name == "Chris Hemsworth"
+        assert all(len(hit.known_for) <= people.KNOWN_FOR_LIMIT for hit in found.results)
+        assert found.total_results == FIXTURES["search_person"]["total_results"]
+
+
+class TestCache:
+    def test_second_read_is_served_from_cache(self, mocker: MockerFixture) -> None:
+        get = _tmdb(mocker, FIXTURES["person"])
+        people.get_person_detail(TOM_HANKS_ID)
+        people.get_person_detail(TOM_HANKS_ID)
+        assert get.call_count == 1
+
+    def test_title_cache_key_includes_language(
+        self, mocker: MockerFixture, empty_cache: dict[Any, Any]
+    ) -> None:
+        _tmdb(mocker, FIXTURES["movie"])
+        mocker.patch.object(people.config, "target_language", "fr")
+        people.get_title_detail(MediaType.MOVIE, DUNE_ID)
+        assert any("fr" in key for key in empty_cache)
+
+
+class TestRoutes:
+    def test_title_route(self, client: Any, mocker: MockerFixture) -> None:
+        _tmdb(mocker, FIXTURES["movie"])
+        resp = client.get(f"/api/v1/search/tmdb/movie/{DUNE_ID}/full")
+        assert resp.status_code == fastapi_status.HTTP_200_OK
+        assert resp.json()["title"] == "Dune: Part Two"
+
+    def test_person_route(self, client: Any, mocker: MockerFixture) -> None:
+        _tmdb(mocker, FIXTURES["person"])
+        resp = client.get(f"/api/v1/search/tmdb/person/{TOM_HANKS_ID}")
+        assert resp.status_code == fastapi_status.HTTP_200_OK
+        assert resp.json()["name"] == "Tom Hanks"
+
+    def test_people_route(self, client: Any, mocker: MockerFixture) -> None:
+        _tmdb(mocker, FIXTURES["search_person"])
+        resp = client.get("/api/v1/search/tmdb/people", params={"query": "chris"})
+        assert resp.status_code == fastapi_status.HTTP_200_OK
+        assert resp.json()["results"][0]["name"] == "Chris Hemsworth"
+
+    def test_not_found_is_404(self, client: Any, mocker: MockerFixture) -> None:
+        mocker.patch.object(people, "_tmdb_get", side_effect=TmdbNotFoundError("gone"))
+        resp = client.get("/api/v1/search/tmdb/person/1")
+        assert resp.status_code == fastapi_status.HTTP_404_NOT_FOUND
+
+    def test_tmdb_down_is_503(self, client: Any, mocker: MockerFixture) -> None:
+        mocker.patch.object(people, "_tmdb_get", side_effect=TmdbUnavailableError("down"))
+        resp = client.get(f"/api/v1/search/tmdb/movie/{DUNE_ID}/full")
+        assert resp.status_code == fastapi_status.HTTP_503_SERVICE_UNAVAILABLE
+        assert resp.json()["code"] == "TMDB_UNAVAILABLE"
+
+
+def test_tmdb_get_raises_not_found_on_404(mocker: MockerFixture) -> None:
+    from torrent_downloader.services import tmdb
+
+    response = mocker.MagicMock(status_code=fastapi_status.HTTP_404_NOT_FOUND)
+    mocker.patch.object(tmdb, "_get_or_unavailable", return_value=response)
+    mocker.patch.object(tmdb.config, "tmdb_api_key", "k")
+    with pytest.raises(TmdbNotFoundError):
+        tmdb._tmdb_get("person/1", {})

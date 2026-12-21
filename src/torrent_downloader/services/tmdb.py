@@ -40,6 +40,7 @@ TMDB_MOVIE_URL: str = f"{TMDB_BASE_URL}/movie"
 TMDB_TV_URL: str = f"{TMDB_BASE_URL}/tv"
 HTTP_STATUS_OK: int = 200
 HTTP_STATUS_UNAUTHORIZED: int = 401
+HTTP_STATUS_NOT_FOUND: int = 404
 TMDB_CONFIGURATION_URL: str = f"{TMDB_BASE_URL}/configuration"
 VALID_MEDIA_TYPES: set[str] = {"movie", "tv"}
 TMDB_REQUEST_TIMEOUT_SECONDS: int = 10
@@ -47,6 +48,11 @@ TMDB_REQUEST_TIMEOUT_SECONDS: int = 10
 
 class TmdbUnavailableError(Exception):
     """TMDB is unconfigured, unreachable, or answered with an error."""
+
+
+class TmdbNotFoundError(TmdbUnavailableError):
+    """TMDB has no such title or person. A subclass, so callers that only
+    catch ``TmdbUnavailableError`` keep their behaviour."""
 
 
 def _get_or_unavailable(url: str, params: dict[str, Any]) -> requests.Response:
@@ -215,6 +221,8 @@ def _tmdb_get(path: str, params: dict[str, Any]) -> dict[str, Any]:
         **params,
     }
     response: requests.Response = _get_or_unavailable(f"{TMDB_BASE_URL}/{path}", query)
+    if response.status_code == HTTP_STATUS_NOT_FOUND:
+        raise TmdbNotFoundError(f"TMDB has no {path}")
     if response.status_code != HTTP_STATUS_OK:
         raise TmdbUnavailableError(f"TMDB returned {response.status_code} for {path}")
     return response.json()

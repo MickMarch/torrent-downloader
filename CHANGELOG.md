@@ -7,6 +7,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- Title and person pages (MickMarch/medialab#191). `GET /search/tmdb/{media_type}/{tmdb_id}/full`
+  returns a `TitleDetail` with key crew, cast and crew from one TMDB call;
+  `GET /search/tmdb/person/{person_id}` returns a `PersonDetail` with every
+  movie and show credit merged per title (talk and news appearances dropped);
+  `GET /search/tmdb/people?query=&page=` searches people by name. Titles and
+  people are cached for `PEOPLE_CACHE_SECONDS` (default seven days).
+- `404 TMDB_NOT_FOUND` when TMDB has no such title or person.
+
 ## [1.27.2] - 2026-12-18
 
 ### Fixed

@@ -8,8 +8,11 @@ from fastapi import status as fastapi_status
 from medialab_contracts import (
     EpisodeGroupsResponse,
     MediaType,
+    PeopleSearchResponse,
+    PersonDetail,
     SeriesEpisodesResponse,
     ShowNumbering,
+    TitleDetail,
     TorrentSearchProgress,
     TorrentSearchScope,
     VideosResponse,
@@ -30,6 +33,11 @@ from torrent_downloader.schemas.tmdb import (
 )
 from torrent_downloader.schemas.torrents import TorrentResult, TorrentSearchResponse
 from torrent_downloader.services.language import annotate_and_filter
+from torrent_downloader.services.people import (
+    get_person_detail,
+    get_title_detail,
+    search_people,
+)
 from torrent_downloader.services.qbittorrent import (
     PICK_RESOLUTION_ORDER,
     SEARCH_CATEGORY_BY_MEDIA_TYPE,
@@ -50,6 +58,9 @@ from torrent_downloader.services.qbittorrent import (
 )
 from torrent_downloader.services.tmdb import (
     NUMBERING_AUTO,
+    TMDB_FIRST_PAGE,
+    TMDB_MAX_PAGE,
+    TmdbNotFoundError,
     TmdbUnavailableError,
     UnknownEpisodeGroupError,
     extract_media_type,
@@ -81,6 +92,22 @@ _TMDB_ERROR_RESPONSES = {
     **_SEARCH_ERROR_RESPONSES,
     503: {"model": ErrorResponse, "description": "TMDB unconfigured or unavailable."},
 }
+_TMDB_LOOKUP_ERROR_RESPONSES = {
+    **_TMDB_ERROR_RESPONSES,
+    404: {"model": ErrorResponse, "description": "TMDB has no such title or person."},
+}
+PEOPLE_QUERY_MIN_LENGTH: int = 1
+
+
+def _tmdb_error(error: TmdbUnavailableError) -> AppException:
+    """404 for a title or person TMDB does not have, else the usual 503."""
+    if isinstance(error, TmdbNotFoundError):
+        return AppException(
+            status_code=fastapi_status.HTTP_404_NOT_FOUND,
+            code=ErrorCode.TMDB_NOT_FOUND,
+            detail="TMDB has no such title or person.",
+        )
+    return _tmdb_unavailable(error)
 
 
 def _tmdb_unavailable(error: TmdbUnavailableError) -> AppException:
@@ -470,3 +497,55 @@ def api_get_videos(
         return get_videos(media_type, tmdb_id, season=season)
     except TmdbUnavailableError as error:
         raise _tmdb_unavailable(error) from error
+
+
+@router.get(
+    "/tmdb/people",
+    response_model=PeopleSearchResponse,
+    status_code=fastapi_status.HTTP_200_OK,
+    summary="Returns one TMDB page of people matching a name.",
+    responses=_TMDB_ERROR_RESPONSES,
+)
+@limiter.limit(RATE_LIMIT_SEARCH)
+def api_search_people(
+    request: Request,
+    query: str = Query(min_length=PEOPLE_QUERY_MIN_LENGTH),
+    page: int = Query(default=TMDB_FIRST_PAGE, ge=TMDB_FIRST_PAGE, le=TMDB_MAX_PAGE),
+) -> PeopleSearchResponse:
+    """People by name, with up to three titles each is known for."""
+    try:
+        return search_people(query, page)
+    except TmdbUnavailableError as error:
+        raise _tmdb_error(error) from error
+
+
+@router.get(
+    "/tmdb/person/{person_id}",
+    response_model=PersonDetail,
+    status_code=fastapi_status.HTTP_200_OK,
+    summary="Returns a person and every movie and show they worked on.",
+    responses=_TMDB_LOOKUP_ERROR_RESPONSES,
+)
+@limiter.limit(RATE_LIMIT_SEARCH)
+def api_get_person(request: Request, person_id: int) -> PersonDetail:
+    """A person with their credits merged per title, talk and news dropped."""
+    try:
+        return get_person_detail(person_id)
+    except TmdbUnavailableError as error:
+        raise _tmdb_error(error) from error
+
+
+@router.get(
+    "/tmdb/{media_type}/{tmdb_id}/full",
+    response_model=TitleDetail,
+    status_code=fastapi_status.HTTP_200_OK,
+    summary="Returns a title with its details, key crew, cast and crew.",
+    responses=_TMDB_LOOKUP_ERROR_RESPONSES,
+)
+@limiter.limit(RATE_LIMIT_SEARCH)
+def api_get_title_full(request: Request, media_type: MediaType, tmdb_id: int) -> TitleDetail:
+    """One cached TMDB call with credits appended."""
+    try:
+        return get_title_detail(media_type, tmdb_id)
+    except TmdbUnavailableError as error:
+        raise _tmdb_error(error) from error
