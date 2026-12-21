@@ -24,6 +24,8 @@ from torrent_downloader.core.config import (
     CREDENTIAL_CHECK_INTERVAL_MIN,
     DISCOVER_CACHE_SECONDS_MAX,
     DISCOVER_CACHE_SECONDS_MIN,
+    PEOPLE_CACHE_SECONDS_MAX,
+    PEOPLE_CACHE_SECONDS_MIN,
     AppConfig,
     config,
 )
@@ -102,6 +104,14 @@ SETTINGS: tuple[SettingSpec, ...] = (
         min=DISCOVER_CACHE_SECONDS_MIN,
         max=DISCOVER_CACHE_SECONDS_MAX,
         description="How long trending, by-genre and genre lists from TMDB stay cached.",
+        applies=_APPLIES_NEXT_CACHE_WRITE,
+    ),
+    SettingSpec(
+        key="people_cache_seconds",
+        type=SettingType.INT,
+        min=PEOPLE_CACHE_SECONDS_MIN,
+        max=PEOPLE_CACHE_SECONDS_MAX,
+        description="How long title pages with cast and crew, and person pages, stay cached.",
         applies=_APPLIES_NEXT_CACHE_WRITE,
     ),
     SettingSpec(

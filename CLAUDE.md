@@ -84,7 +84,8 @@ src/torrent_downloader/
 │                language (audio language parse + AUDIO_LANGUAGE_FILTER policy),
 │                numbering (pure: TMDB episode group -> ShowNumbering, auto selection,
 │                fansub absolute-number parse),
-│                tmdb, source (source-URL classification + magnet scraping), storage,
+│                tmdb, people (title detail, person credits, people search),
+│                source (source-URL classification + magnet scraping), storage,
 │                credential_probe (slow probe loop started by the lifespan)
 ├── schemas/     request/response models; errors re-exports contracts ErrorResponse
 ├── routers/     system, settings, search, discover, transfers (registered in main.py under /api/v1)
