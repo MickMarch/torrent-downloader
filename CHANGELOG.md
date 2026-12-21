@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.28.0] - 2026-12-21
+
 ### Added
 
 - Title and person pages (MickMarch/medialab#191). `GET /search/tmdb/{media_type}/{tmdb_id}/full`
