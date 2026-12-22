@@ -343,7 +343,12 @@ def _search_grouped(
         batches.append(_search_pipeline(client, q, scope, absolute))
         if scope.media_type is MediaType.MOVIE:
             batches.append(_movie_bare_title_pass(client, q, scope))
-    scoped_results: list[dict[str, Any]] = union_by_url(batches)
+    # Each batch is ordered; the union is not, so exact scope matches and then
+    # seeders are ranked once more across every spelling.
+    union: list[dict[str, Any]] = sorted(
+        union_by_url(batches), key=lambda r: r.get("nbSeeders", 0), reverse=True
+    )
+    scoped_results: list[dict[str, Any]] = filter_by_scope(union, scope)
     return {
         resolution: [TorrentResult(**item) for item in items]
         for resolution, items in group_by_resolution(scoped_results).items()

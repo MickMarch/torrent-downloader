@@ -108,3 +108,20 @@ def test_route_leaves_results_unmarked_without_a_title(
 ) -> None:
     _patch_pipeline(mocker, RESULTS)
     assert _flags(client) == [None, None]
+
+
+def test_results_of_both_spellings_are_ranked_together(
+    client: TestClient, mocker: MockerFixture
+) -> None:
+    first = [_make_torrent("Show S01-S03 1080p", 50, "magnet:?xt=urn:btih:pack")]
+    second = [
+        _make_torrent("Show S01 1080p A", 5, "magnet:?xt=urn:btih:low"),
+        _make_torrent("Show S01 1080p B", 9, "magnet:?xt=urn:btih:high"),
+    ]
+    _patch_pipeline(mocker, [])
+    mocker.patch(
+        "torrent_downloader.routers.search.filter_and_sort_results", side_effect=[first, second]
+    )
+    params = {"query": "Show", "alt_query": "Other", "media_type": "show", "season": 1}
+    data = client.get(SEARCH_URL, params=params).json()["data"]
+    assert [result["nbSeeders"] for result in data["1080p"]] == [9, 5, 50]
