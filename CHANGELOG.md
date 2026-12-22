@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.30.0] - 2026-12-22
+
 ### Added
 
 - `GET /search/torrents` takes `title` and `year` and marks each result with `titleMatch`, so a client can put releases of the picked title first (MickMarch/medialab#197).
