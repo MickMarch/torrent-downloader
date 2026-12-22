@@ -75,6 +75,46 @@ def test_movie_year_tolerance(name: str, expected: bool) -> None:
     assert is_title_match(name, ["Boiling Point"], 2021, MOVIE) is expected
 
 
+@pytest.mark.parametrize(
+    ("name", "title", "year", "expected"),
+    [
+        ("Severance.S02E01.2025.1080p.WEB.H264", "Severance", 2022, True),
+        ("Slow.Horses.S04.2024.1080p.WEB", "Slow Horses", 2022, True),
+        ("Breaking Bad (2008-2013) Complete Series 1080p", "Breaking Bad", 2008, True),
+        ("Doctor.Who.2023.S01E01.1080p.WEB", "Doctor Who", 2005, False),
+        ("Doctor.Who.2005.S01E01.1080p.WEB", "Doctor Who", 2005, True),
+        ("Boiling Point 2022 S01 1080p WEB", "Boiling Point", 2023, False),
+        ("1923 S01E01 1080p WEB", "1923", 2022, True),
+        ("The.Office.US.2005.S01E01.720p", "The Office", 2005, True),
+    ],
+)
+def test_show_year_is_the_one_next_to_the_title(
+    name: str, title: str, year: int, expected: bool
+) -> None:
+    assert is_title_match(name, [title], year, SHOW) is expected
+
+
+@pytest.mark.parametrize(
+    ("name", "title"),
+    [
+        ("[SubsPlease] One Piece - 1122 (1080p) [ABC].mkv", "One Piece"),
+        ("[SubsPlease] One Piece - 999 (1080p) [ABC].mkv", "One Piece"),
+        ("[Judas] Sousou no Frieren (01-28) [Batch]", "Sousou no Frieren"),
+        ("Boiling Point COMPLETE 720p WEBRip", "Boiling Point"),
+        ("Boiling Point The Complete First Season 720p", "Boiling Point"),
+        ("Chernobyl MiniSeries 1080p BluRay", "Chernobyl"),
+        ("The Traitors (US) S02E01 1080p WEB", "The Traitors (US)"),
+        ("The.Traitors.US.S02E01.1080p.WEB", "The Traitors (US)"),
+    ],
+)
+def test_release_styles_of_a_show(name: str, title: str) -> None:
+    assert is_title_match(name, [title], None, SHOW)
+
+
+def test_a_full_disc_of_the_movie_is_not_the_show() -> None:
+    assert not is_title_match("Boiling Point COMPLETE BLURAY", ["Boiling Point"], 2023, SHOW)
+
+
 def test_any_spelling_counts() -> None:
     titles = ["Lee Cronin's The Mummy", "The Mummy"]
     assert is_title_match("The.Mummy.2026.1080p.WEB", titles, 2026, MOVIE)
@@ -100,6 +140,14 @@ def test_route_marks_results(client: TestClient, mocker: MockerFixture) -> None:
 def test_route_counts_the_typed_spelling(client: TestClient, mocker: MockerFixture) -> None:
     _patch_pipeline(mocker, RESULTS)
     flags = _flags(client, title="Something Else", year=2023, alt_query="Boiling Point")
+    assert flags == [False, True]
+
+
+def test_route_ignores_the_year_in_the_typed_spelling(
+    client: TestClient, mocker: MockerFixture
+) -> None:
+    _patch_pipeline(mocker, RESULTS)
+    flags = _flags(client, title="Something Else", year=2023, alt_query="Boiling Point 2023")
     assert flags == [False, True]
 
 
