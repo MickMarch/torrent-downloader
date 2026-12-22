@@ -1,5 +1,6 @@
 """Search router: TMDB metadata lookup and qBittorrent plugin torrent search."""
 
+from itertools import chain
 from typing import Any
 
 import qbittorrentapi
@@ -56,6 +57,7 @@ from torrent_downloader.services.qbittorrent import (
     split_trailing_year,
     union_by_url,
 )
+from torrent_downloader.services.title_match import is_title_match
 from torrent_downloader.services.tmdb import (
     NUMBERING_AUTO,
     TMDB_FIRST_PAGE,
@@ -167,6 +169,8 @@ def api_search_torrents(
     season: int | None = None,
     episode: int | None = None,
     alt_query: str | None = None,
+    title: str | None = None,
+    year: int | None = None,
 ) -> TorrentSearchResponse:
     """Search for torrents via qBittorrent plugins and return results grouped by resolution.
 
@@ -174,7 +178,9 @@ def api_search_torrents(
     targets the search at a specific season/episode instead of the show as a whole.
     ``alt_query`` is a second spelling of the same title (what the user typed,
     when TMDB's canonical title differs from release names); its results are
-    unioned with the primary query's.
+    unioned with the primary query's. With ``title`` (and ``year``), each result
+    says in ``titleMatch`` whether its name is for that title or the alternate
+    spelling; nothing is dropped.
     """
     try:
         scope: TorrentSearchScope = TorrentSearchScope(
@@ -188,6 +194,10 @@ def api_search_torrents(
         ) from error
 
     grouped: dict[str, list[TorrentResult]] = _search_grouped(query, alt_query, scope)
+    if title:
+        titles: list[str] = [title, *_bare_titles(alt_query)]
+        for result in chain.from_iterable(grouped.values()):
+            result.titleMatch = is_title_match(result.fileName, titles, year, media_type)
     return TorrentSearchResponse(status="success", message="", data=grouped)
 
 
@@ -333,11 +343,24 @@ def _search_grouped(
         batches.append(_search_pipeline(client, q, scope, absolute))
         if scope.media_type is MediaType.MOVIE:
             batches.append(_movie_bare_title_pass(client, q, scope))
-    scoped_results: list[dict[str, Any]] = union_by_url(batches)
+    # Each batch is ordered; the union is not, so exact scope matches and then
+    # seeders are ranked once more across every spelling.
+    union: list[dict[str, Any]] = sorted(
+        union_by_url(batches), key=lambda r: r.get("nbSeeders", 0), reverse=True
+    )
+    scoped_results: list[dict[str, Any]] = filter_by_scope(union, scope)
     return {
         resolution: [TorrentResult(**item) for item in items]
         for resolution, items in group_by_resolution(scoped_results).items()
     }
+
+
+def _bare_titles(query: str | None) -> list[str]:
+    """``query`` as typed and, when it ends in a year, without it."""
+    if not query:
+        return []
+    split = split_trailing_year(query)
+    return [query] if split is None else [query, split[0]]
 
 
 def _prefetch_patterns(
