@@ -85,6 +85,7 @@ src/torrent_downloader/
 │                numbering (pure: TMDB episode group -> ShowNumbering, auto selection,
 │                fansub absolute-number parse),
 │                tmdb, people (title detail, person credits, people search),
+│                title_match (pure: is a release name for the picked title),
 │                source (source-URL classification + magnet scraping), storage,
 │                credential_probe (slow probe loop started by the lifespan)
 ├── schemas/     request/response models; errors re-exports contracts ErrorResponse

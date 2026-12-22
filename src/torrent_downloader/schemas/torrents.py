@@ -17,6 +17,8 @@ class TorrentResult(BaseModel):
     """Audio languages parsed from the name (PTN names); empty when untagged."""
     multiAudio: bool = False
     """More than one audio track (``MULTi`` / ``DUAL``), usually incl. the original."""
+    titleMatch: bool | None = None
+    """Whether the name is for the requested title; None when no title was given."""
 
 
 class TorrentSearchResponse(BaseModel):
