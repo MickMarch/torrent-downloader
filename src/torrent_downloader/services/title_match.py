@@ -17,19 +17,30 @@ _COUNTRY_SUFFIX = re.compile(r"\s\(?(?:us|uk|au|ca|nz)\)?$", re.I)
 _ABSOLUTE_SUFFIX = re.compile(r"\s*-\s*\d+$")
 """What PTN leaves in the title of a four-digit absolute episode."""
 
-_YEAR_AFTER_TITLE = re.compile(r"(?:us|uk|au|ca|nz)?((?:19|20)\d{2})")
-_SEASONS_MARKER = re.compile(
-    r"\bmini[\s._-]?series\b|\bbatch\b"
-    r"|\b(?:the[\s._-]+)?complete[\s._-]+\w+[\s._-]+season\b"
-    # "COMPLETE BLURAY" is a full disc, usually of a movie.
-    r"|\bcomplete\b(?![\s._-]+(?:uhd|blu))",
-    re.I,
-)
-"""Weaker than ``_COMPLETE_SERIES``: says "a show", never part of its title."""
-
 _COMPLETE_SERIES = re.compile(
     r"\b(?:complete|full|entire)[\s._-]+(?:tv[\s._-]+)?(?:series|show|collection)\b", re.I
 )
+_COUNTRY_IN_TITLE = re.compile(r"\((?:us|uk|au|ca|nz)\)$", re.I)
+_RELEASE_AFTER_TITLE = re.compile(r"s\d|season\d|(?:19|20)\d{2}|complete")
+_YEAR_AFTER_TITLE = re.compile(
+    r"(?:us|uk|au|ca|nz)?"
+    r"(?:(?:the)?(?:complete|full|entire)(?:tv)?(?:series|show|collection))?"
+    r"((?:19|20)\d{2})(?!p)"
+)
+_RELEASE_TAG = (
+    r"[\s._)\]-]*(?:$|[\[(]|(?:19|20)\d{2}\b|\d{3,4}[pi]\b|4k\b|s\d|season\b"
+    r"|web|hdtv|blu-?ray|b[dr]rip|dvd|x26|h[\s.]?26|hevc|multi|dual)"
+)
+_FULL_DISC = r"(?!.*\b(?:blu-?ray|uhd|bd(?:25|50|66|100)?|dvd[59r]|ntsc|pal)\b)"
+_SEASONS_MARKER = re.compile(
+    rf"\b(?:mini[\s._-]?series|batch|(?:the[\s._-]+)?complete[\s._-]+\w+[\s._-]+season)\b"
+    rf"(?={_RELEASE_TAG})"
+    # A bare "COMPLETE" is also how full discs of movies are tagged.
+    rf"|\bcomplete\b(?={_RELEASE_TAG}){_FULL_DISC}",
+    re.I,
+)
+"""Says "a show" without a season number. Only release tags may follow, so a
+soundtrack or a film collection does not pass."""
 
 
 def _normalize(title: str) -> str:
@@ -53,7 +64,10 @@ def _names_country_title(name: str, titles: Iterable[str]) -> bool:
     """A picked "The Traitors (US)" against a release whose parse drops "(US)"."""
     spelled = _normalize(name)
     return any(
-        _COUNTRY_SUFFIX.search(title) and spelled.startswith(_normalize(title)) for title in titles
+        _COUNTRY_IN_TITLE.search(title)
+        and spelled.startswith(_normalize(title))
+        and _RELEASE_AFTER_TITLE.match(spelled, len(_normalize(title)))
+        for title in titles
     )
 
 

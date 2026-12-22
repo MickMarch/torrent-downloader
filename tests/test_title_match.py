@@ -111,8 +111,29 @@ def test_release_styles_of_a_show(name: str, title: str) -> None:
     assert is_title_match(name, [title], None, SHOW)
 
 
-def test_a_full_disc_of_the_movie_is_not_the_show() -> None:
-    assert not is_title_match("Boiling Point COMPLETE BLURAY", ["Boiling Point"], 2023, SHOW)
+@pytest.mark.parametrize(
+    ("name", "title"),
+    [
+        ("Boiling Point COMPLETE BLURAY", "Boiling Point"),
+        ("Dune.COMPLETE.MULTi.BLURAY", "Dune"),
+        ("Dune.COMPLETE.NTSC.DVDR", "Dune"),
+        ("Fargo.COMPLETE.2160p.UHD.BluRay", "Fargo"),
+        ("Friends Complete Soundtrack", "Friends"),
+        ("Naruto Complete OST FLAC", "Naruto"),
+        ("Bleach Batch Movies 1-4", "Bleach"),
+        ("The.Last.of.Us.Podcast.S01E01.1080p", "The Last of Us"),
+        ("This Is Us Now S01E01 1080p", "This Is Us"),
+        ("Shameless USS Enterprise S01E01", "Shameless (US)"),
+    ],
+)
+def test_other_kinds_of_release_are_not_the_show(name: str, title: str) -> None:
+    assert not is_title_match(name, [title], None, SHOW)
+
+
+@pytest.mark.parametrize(("year", "expected"), [(1978, True), (2004, False)])
+def test_year_after_a_complete_series_counts(year: int, expected: bool) -> None:
+    name = "Battlestar Galactica The Complete Series (1978) 720p"
+    assert is_title_match(name, ["Battlestar Galactica"], year, SHOW) is expected
 
 
 def test_any_spelling_counts() -> None:
