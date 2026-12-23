@@ -9,10 +9,11 @@ from medialab_contracts import (
     Genre,
     GenresResponse,
     MediaType,
+    MovieAvailability,
 )
 from pytest_mock import MockerFixture
 
-from torrent_downloader.services.tmdb import TmdbUnavailableError
+from torrent_downloader.services.tmdb import TmdbNotFoundError, TmdbUnavailableError
 
 DISCOVER_URL = "/api/v1/discover"
 ROUTER = "torrent_downloader.routers.discover"
@@ -129,3 +130,18 @@ class TestGenresRoute:
         from torrent_downloader.main import app
 
         assert TestClient(app).get(f"{DISCOVER_URL}/movie/genres").status_code == 403
+
+
+class TestAvailabilityRoute:
+    URL = f"{DISCOVER_URL}/movie/11/availability"
+
+    def test_returns_the_dates(self, client: TestClient, mocker: MockerFixture) -> None:
+        found = MovieAvailability.model_validate({"cinema_date": "2026-05-02"})
+        mocker.patch(f"{ROUTER}.get_movie_availability", return_value=found)
+        assert client.get(self.URL).json() == {"cinema_date": "2026-05-02", "home_date": None}
+
+    def test_unknown_movie_and_tmdb_away(self, client: TestClient, mocker: MockerFixture) -> None:
+        get = mocker.patch(f"{ROUTER}.get_movie_availability", side_effect=TmdbNotFoundError("x"))
+        assert client.get(self.URL).status_code == 404
+        get.side_effect = TmdbUnavailableError("down")
+        assert client.get(self.URL).status_code == 503

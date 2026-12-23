@@ -409,3 +409,31 @@ class TestRecommendations:
         get_recommendations(MediaType.MOVIE, 238)
         get_recommendations(MediaType.MOVIE, 238)
         assert mock_get.call_count == 1
+
+
+class TestMovieAvailability:
+    def _get(self, mocker: MockerFixture, dates: dict[str, Any], own: str = "") -> tuple:
+        _routed_get(mocker, {"/movie/11": {"release_date": own, "release_dates": dates}})
+        found = tmdb.get_movie_availability(11)
+        return tuple(str(d) if d else None for d in (found.cinema_date, found.home_date))
+
+    def test_the_earliest_of_each_in_any_region(self, cache, mocker: MockerFixture) -> None:
+        dates = _release_dates(
+            (1, "2026-01-01"), (3, "2026-05-02"), (2, "2026-04-30"), (5, "2026-09-01")
+        )
+        dates["results"] += _release_dates((4, "2026-07-15"))["results"]
+        assert self._get(mocker, dates) == ("2026-04-30", "2026-07-15")
+
+    def test_only_in_cinemas(self, cache, mocker: MockerFixture) -> None:
+        dates = _release_dates((3, "2026-05-02"))
+        assert self._get(mocker, dates, "2026-05-02") == ("2026-05-02", None)
+
+    def test_only_at_home_has_no_cinema_date(self, cache, mocker: MockerFixture) -> None:
+        dates = _release_dates((4, "2026-05-02"))
+        assert self._get(mocker, dates, "2026-05-02") == (None, "2026-05-02")
+
+    def test_no_dates_by_region(self, cache, mocker: MockerFixture) -> None:
+        assert self._get(mocker, {}, "1931-01-01") == ("1931-01-01", None)
+
+    def test_nothing_known(self, cache, mocker: MockerFixture) -> None:
+        assert self._get(mocker, {"results": []}) == (None, None)

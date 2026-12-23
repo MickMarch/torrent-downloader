@@ -84,11 +84,17 @@ def _show_year(name: str, wanted: set[str]) -> int | None:
 
 
 def is_title_match(
-    name: str, titles: Iterable[str], year: int | None, media_type: MediaType
+    name: str,
+    titles: Iterable[str],
+    year: int | None,
+    media_type: MediaType,
+    *,
+    needs_year: bool = False,
 ) -> bool:
     """Whether ``name`` parses to one of ``titles``, the right kind and year.
 
-    A name without a year passes the year check; for a show only the year next
+    A name without a year passes the year check, but not for a movie with
+    ``needs_year``: nobody looks at an automatic pick. For a show only the year next
     to the title counts. A show release must carry a
     season, an episode or a complete-series marker; a movie release must not
     carry a season or an episode.
@@ -115,6 +121,6 @@ def is_title_match(
 
     release_year = _show_year(name, wanted) if is_show else parsed.get("year")
     if year is None or not isinstance(release_year, int):
-        return True
+        return is_show or not needs_year
     tolerance = 0 if is_show else MOVIE_YEAR_TOLERANCE
     return abs(release_year - year) <= tolerance

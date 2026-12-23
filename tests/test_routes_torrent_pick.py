@@ -312,3 +312,41 @@ class TestPickNumbering:
         _patch_pipeline(mocker, [EXACT_1080, DUAL])
         body = client.get(PICK_URL, params={**EPISODE_PARAMS, "prefer_multi_audio": True}).json()
         assert body["fileName"] == DUAL["fileName"]
+
+
+class TestMoviePickForNobodyWatching:
+    """What Auto-download and the one-tap button send."""
+
+    PARAMS = {**MOVIE_PARAMS, "title": "The Godfather", "year": 1972}
+
+    def _names(self, client: TestClient, mocker: MockerFixture, *names: str, **params) -> Any:
+        found = [_make_torrent(n, 100 - i, f"magnet:?xt={i}") for i, n in enumerate(names)]
+        _patch_pipeline(mocker, found)
+        response = client.get(PICK_URL, params={**self.PARAMS, **params})
+        return response.json().get("fileName")
+
+    def test_another_title_and_a_name_without_a_year_are_refused(
+        self, client: TestClient, mocker: MockerFixture
+    ) -> None:
+        right = "The.Godfather.1972.1080p.BluRay"
+        wrong = ["The.Godfather.Part.II.1974.1080p.BluRay", "The.Godfather.1080p.BluRay"]
+        assert self._names(client, mocker, *wrong, right) == right
+        assert self._names(client, mocker, *wrong) is None
+
+    def test_quality(self, client: TestClient, mocker: MockerFixture) -> None:
+        cam, web = "The.Godfather.1972.1080p.HDCAM", "The.Godfather.1972.1080p.WEB-DL"
+        assert self._names(client, mocker, cam, web) == web
+        assert self._names(client, mocker, web, cam, quality="capture") == cam
+
+    @pytest.mark.parametrize("setting", list(PickFallback))
+    def test_the_caller_decides_about_a_lower_resolution(
+        self, client: TestClient, mocker: MockerFixture, setting: PickFallback
+    ) -> None:
+        mocker.patch.object(config, "pick_resolution_fallback", setting)
+        low = "The.Godfather.1972.720p.BluRay"
+        assert self._names(client, mocker, low, fallback=False) is None
+        assert self._names(client, mocker, low, fallback=True) == low
+
+    def test_says_the_resolution(self, client: TestClient, mocker: MockerFixture) -> None:
+        _patch_pipeline(mocker, [MOVIE_1080])
+        assert client.get(PICK_URL, params=self.PARAMS).json()["resolution"] == "1080p"

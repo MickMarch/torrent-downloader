@@ -11,6 +11,7 @@ from medialab_contracts import (
     MediaType,
     PeopleSearchResponse,
     PersonDetail,
+    ReleaseQuality,
     SeriesEpisodesResponse,
     ShowNumbering,
     TitleDetail,
@@ -260,6 +261,10 @@ def api_pick_torrent(
     ),
     absolute: int | None = Query(default=None, ge=1),
     prefer_multi_audio: bool = False,
+    quality: ReleaseQuality = ReleaseQuality.HOME,
+    title: str | None = None,
+    year: int | None = None,
+    fallback: bool | None = None,
 ) -> TorrentResult:
     """The same search as ``/torrents`` for one episode, one season's pack
     when ``episode`` is unset, or a movie when ``media_type`` is ``movie``,
@@ -269,6 +274,10 @@ def api_pick_torrent(
     longer than the configured timeout and skip the cache. For an episode,
     ``absolute`` also searches and accepts the fansub absolute form;
     ``prefer_multi_audio`` ranks dual or multi audio releases first.
+    ``quality=capture`` takes only cinema recordings and screeners, which are
+    refused otherwise. With ``title`` (and ``year``) a release of another title
+    is refused, and so is a movie release that names no year. ``fallback``
+    overrides ``pick_resolution_fallback`` for this pick.
     """
     if resolution not in PICK_RESOLUTION_ORDER:
         raise AppException(
@@ -300,15 +309,22 @@ def api_pick_torrent(
         )
     finally:
         search_timeout_override.reset(token)
+    if title:
+        for result in chain.from_iterable(grouped.values()):
+            result.titleMatch = is_title_match(
+                result.fileName, [title], year, media_type, needs_year=year is not None
+            )
+    lower: bool = config.pick_resolution_fallback is PickFallback.LOWER
     picked: TorrentResult | None = pick_best(
         grouped,
         season=season,
         episode=episode,
         resolution=resolution,
         min_seeders=config.minimum_seeders if min_seeders is None else min_seeders,
-        fallback=config.pick_resolution_fallback is PickFallback.LOWER,
+        fallback=lower if fallback is None else fallback,
         absolute=absolute,
         prefer_multi_audio=prefer_multi_audio,
+        quality=quality,
     )
     if picked is None:
         raise AppException(
@@ -350,7 +366,7 @@ def _search_grouped(
     )
     scoped_results: list[dict[str, Any]] = filter_by_scope(union, scope)
     return {
-        resolution: [TorrentResult(**item) for item in items]
+        resolution: [TorrentResult(**item, resolution=resolution) for item in items]
         for resolution, items in group_by_resolution(scoped_results).items()
     }
 

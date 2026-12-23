@@ -2,7 +2,7 @@
 
 from fastapi import APIRouter, Query, Request
 from fastapi import status as fastapi_status
-from medialab_contracts import DiscoverResponse, GenresResponse, MediaType
+from medialab_contracts import DiscoverResponse, GenresResponse, MediaType, MovieAvailability
 
 from torrent_downloader.core.constants import TAG_DISCOVER
 from torrent_downloader.core.errors import AppException, ErrorCode
@@ -12,9 +12,11 @@ from torrent_downloader.schemas.errors import ErrorResponse
 from torrent_downloader.services.tmdb import (
     TMDB_FIRST_PAGE,
     TMDB_MAX_PAGE,
+    TmdbNotFoundError,
     TmdbUnavailableError,
     get_discover,
     get_genres,
+    get_movie_availability,
     get_recommendations,
 )
 
@@ -82,6 +84,31 @@ def api_discover_recommendations(
     only titles out at home, ``limit`` caps the list."""
     try:
         return get_recommendations(media_type, tmdb_id, released=released, limit=limit)
+    except TmdbUnavailableError as error:
+        raise _tmdb_unavailable(error) from error
+
+
+@router.get(
+    "/movie/{tmdb_id}/availability",
+    response_model=MovieAvailability,
+    status_code=fastapi_status.HTTP_200_OK,
+    summary="When a movie is in cinemas and out at home, the earliest in any region.",
+    responses={
+        **_DISCOVER_ERROR_RESPONSES,
+        404: {"model": ErrorResponse, "description": "TMDB has no such movie."},
+    },
+)
+@limiter.limit(RATE_LIMIT_SEARCH)
+def api_movie_availability(request: Request, tmdb_id: int) -> MovieAvailability:
+    """TMDB's cinema and home release dates; ``null`` for one it does not have."""
+    try:
+        return get_movie_availability(tmdb_id)
+    except TmdbNotFoundError as error:
+        raise AppException(
+            status_code=fastapi_status.HTTP_404_NOT_FOUND,
+            code=ErrorCode.TMDB_NOT_FOUND,
+            detail="TMDB has no such movie.",
+        ) from error
     except TmdbUnavailableError as error:
         raise _tmdb_unavailable(error) from error
 
