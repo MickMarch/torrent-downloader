@@ -201,6 +201,8 @@ DATE_FIELD_BY_MEDIA_TYPE: dict[MediaType, str] = {
 RELEASE_TYPE_DIGITAL: int = 4
 RELEASE_TYPE_PHYSICAL: int = 5
 HOME_RELEASE_TYPES: frozenset[int] = frozenset({RELEASE_TYPE_DIGITAL, RELEASE_TYPE_PHYSICAL})
+RELEASE_TYPE_TV: int = 6
+WATCHABLE_AT_HOME_TYPES: frozenset[int] = HOME_RELEASE_TYPES | {RELEASE_TYPE_TV}
 RELEASE_TYPE_FILTER_SEPARATOR: str = "|"
 RELEASE_TYPE_LIMITED: int = 2
 RELEASE_TYPE_THEATRICAL: int = 3
@@ -323,7 +325,7 @@ def get_movie_availability(movie_id: int) -> MovieAvailability:
         return MovieAvailability.model_validate(cached)
     data = _tmdb_get(f"movie/{movie_id}", {"append_to_response": ENDPOINT_RELEASE_DATES})
     releases: dict[str, Any] = data.get(ENDPOINT_RELEASE_DATES) or {}
-    home = min(_dates_of(releases, HOME_RELEASE_TYPES), default=None)
+    home = min(_dates_of(releases, WATCHABLE_AT_HOME_TYPES), default=None)
     cinema = min(_dates_of(releases, CINEMA_RELEASE_TYPES), default=None)
     if cinema is None and home is None:
         cinema = data.get(DATE_FIELD_BY_MEDIA_TYPE[MediaType.MOVIE]) or None

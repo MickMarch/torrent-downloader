@@ -428,6 +428,8 @@ class TestCapture:
 
     def test_names_the_parser_does_not_know(self) -> None:
         assert is_pre_release("Heat.2026.HQCAM.1080p")
+        for tag in ("TSRip", "HDTSRip", "HDTS.WEB-DL", "WEB.SCR", "WEBSCREENER"):
+            assert is_pre_release(f"Heat.2026.{tag}.1080p"), tag
         assert is_pre_release("Heat.2026.PreDVD.Rip.x264")
         assert not is_pre_release("Heat.2026.1080p.DVDRip")
 

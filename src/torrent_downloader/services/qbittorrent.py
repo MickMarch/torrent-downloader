@@ -86,7 +86,9 @@ PICK_RESOLUTION_ORDER: tuple[str, ...] = PICK_RESOLUTIONS
 # automatic pick never takes one; manual search still lists them.
 PRE_RELEASE_QUALITIES: frozenset[str] = frozenset({"Cam", "Telesync", "Telecine", "Screener"})
 _PRE_RELEASE_MISSED_BY_PTN = re.compile(
-    r"\b(?:hq[ ._-]?cam|pre[ ._-]?dvd|pdvd)(?:[ ._-]?rip)?\b", re.IGNORECASE
+    r"\b(?:(?:hq[ ._-]?cam|pre[ ._-]?dvd|pdvd|hd[ ._-]?t[sc])(?:[ ._-]?rip)?"
+    r"|ts[ ._-]?rip|web[ ._-]?scr(?:eener)?)\b",
+    re.IGNORECASE,
 )
 
 MAGNET_URL_PREFIX: str = "magnet:?"

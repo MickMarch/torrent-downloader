@@ -12,6 +12,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `GET /discover/movie/{tmdb_id}/availability`: when a movie is in cinemas and out at home, the earliest in any region (MickMarch/medialab#205).
 - `GET /search/torrents/pick` takes `quality` (`home`, or `capture` for cinema recordings only), `title` and `year` to refuse releases of another title, and `fallback` to decide about a lower resolution; the answer says its `resolution` (MickMarch/medialab#205, MickMarch/medialab#215).
 
+### Fixed
+
+- More names of cinema recordings are recognised: `TSRip`, `HDTSRip`, `WEB.SCR`.
+
 ## [1.30.0] - 2026-12-22
 
 ### Added
