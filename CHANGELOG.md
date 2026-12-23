@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- `GET /search/tmdb/suggest`: up to seven names for a half-typed title or person, names that begin with the text first, with its own rate limit (MickMarch/medialab#237).
+
 ## [1.31.0] - 2026-12-22
 
 ### Added

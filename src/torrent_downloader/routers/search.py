@@ -7,6 +7,8 @@ import qbittorrentapi
 from fastapi import APIRouter, Query, Request
 from fastapi import status as fastapi_status
 from medialab_contracts import (
+    SUGGEST_QUERY_MAX_LENGTH,
+    SUGGEST_QUERY_MIN_LENGTH,
     EpisodeGroupsResponse,
     MediaType,
     PeopleSearchResponse,
@@ -14,6 +16,8 @@ from medialab_contracts import (
     ReleaseQuality,
     SeriesEpisodesResponse,
     ShowNumbering,
+    SuggestionsResponse,
+    SuggestKind,
     TitleDetail,
     TorrentSearchProgress,
     TorrentSearchScope,
@@ -24,7 +28,12 @@ from pydantic import ValidationError
 from torrent_downloader.core.config import config
 from torrent_downloader.core.constants import TAG_SEARCH, PickFallback
 from torrent_downloader.core.errors import AppException, ErrorCode
-from torrent_downloader.core.limiter import RATE_LIMIT_DEFAULT, RATE_LIMIT_SEARCH, limiter
+from torrent_downloader.core.limiter import (
+    RATE_LIMIT_DEFAULT,
+    RATE_LIMIT_SEARCH,
+    RATE_LIMIT_SUGGEST,
+    limiter,
+)
 from torrent_downloader.core.logger import app_logger
 from torrent_downloader.core.settings import SEARCH_TIMEOUT_SETTING_KEY, runtime_settings
 from torrent_downloader.schemas.errors import ErrorResponse
@@ -58,6 +67,7 @@ from torrent_downloader.services.qbittorrent import (
     split_trailing_year,
     union_by_url,
 )
+from torrent_downloader.services.suggest import suggest
 from torrent_downloader.services.title_match import is_title_match
 from torrent_downloader.services.tmdb import (
     NUMBERING_AUTO,
@@ -536,6 +546,32 @@ def api_get_videos(
         return get_videos(media_type, tmdb_id, season=season)
     except TmdbUnavailableError as error:
         raise _tmdb_unavailable(error) from error
+
+
+@router.get(
+    "/tmdb/suggest",
+    response_model=SuggestionsResponse,
+    status_code=fastapi_status.HTTP_200_OK,
+    summary="The best few names for a half-typed title or person.",
+    responses=_TMDB_ERROR_RESPONSES,
+)
+@limiter.limit(RATE_LIMIT_SUGGEST)
+def api_suggest(
+    request: Request,
+    query: str = Query(max_length=SUGGEST_QUERY_MAX_LENGTH),
+    kind: SuggestKind = SuggestKind.TITLES,
+) -> SuggestionsResponse:
+    """Titles, one kind of title, or people."""
+    if len(query.strip()) < SUGGEST_QUERY_MIN_LENGTH:
+        raise AppException(
+            status_code=fastapi_status.HTTP_422_UNPROCESSABLE_CONTENT,
+            code=ErrorCode.INVALID_INPUT,
+            detail=f"Type at least {SUGGEST_QUERY_MIN_LENGTH} characters.",
+        )
+    try:
+        return suggest(query, kind)
+    except TmdbUnavailableError as error:
+        raise _tmdb_error(error) from error
 
 
 @router.get(
