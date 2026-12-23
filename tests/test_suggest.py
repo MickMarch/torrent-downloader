@@ -93,8 +93,10 @@ def test_route(client: Any, mocker: MockerFixture) -> None:
     assert body["suggestions"][0]["name"] == "Army"
 
 
-@pytest.mark.parametrize("query", ["ar", "  a  "])
-def test_too_short_a_text_is_refused(client: Any, mocker: MockerFixture, query: str) -> None:
+@pytest.mark.parametrize("query", ["ar", "  a  ", "a" * 101])
+def test_a_text_of_the_wrong_length_is_refused(
+    client: Any, mocker: MockerFixture, query: str
+) -> None:
     get = _tmdb(mocker)
     resp = client.get(URL, params={"query": query})
     assert resp.status_code == fastapi_status.HTTP_422_UNPROCESSABLE_CONTENT

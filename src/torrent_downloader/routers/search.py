@@ -7,6 +7,7 @@ import qbittorrentapi
 from fastapi import APIRouter, Query, Request
 from fastapi import status as fastapi_status
 from medialab_contracts import (
+    SUGGEST_QUERY_MAX_LENGTH,
     SUGGEST_QUERY_MIN_LENGTH,
     EpisodeGroupsResponse,
     MediaType,
@@ -556,7 +557,9 @@ def api_get_videos(
 )
 @limiter.limit(RATE_LIMIT_SUGGEST)
 def api_suggest(
-    request: Request, query: str, kind: SuggestKind = SuggestKind.TITLES
+    request: Request,
+    query: str = Query(max_length=SUGGEST_QUERY_MAX_LENGTH),
+    kind: SuggestKind = SuggestKind.TITLES,
 ) -> SuggestionsResponse:
     """Titles, one kind of title, or people."""
     if len(query.strip()) < SUGGEST_QUERY_MIN_LENGTH:
