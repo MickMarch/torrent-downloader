@@ -15,6 +15,7 @@ from medialab_contracts import (
     CREDENTIAL_QB_API_KEY,
     PICK_RESOLUTIONS,
     MediaType,
+    ReleaseQuality,
     TorrentSearchProgress,
     TorrentSearchScope,
 )
@@ -84,6 +85,9 @@ PICK_RESOLUTION_ORDER: tuple[str, ...] = PICK_RESOLUTIONS
 # PTN quality values for theatrical captures and pre-release screeners. An
 # automatic pick never takes one; manual search still lists them.
 PRE_RELEASE_QUALITIES: frozenset[str] = frozenset({"Cam", "Telesync", "Telecine", "Screener"})
+_PRE_RELEASE_MISSED_BY_PTN = re.compile(
+    r"\b(?:hq[ ._-]?cam|pre[ ._-]?dvd|pdvd)(?:[ ._-]?rip)?\b", re.IGNORECASE
+)
 
 MAGNET_URL_PREFIX: str = "magnet:?"
 TORRENT_FILE_SUFFIX: str = ".torrent"
@@ -717,7 +721,9 @@ def is_movie_release(name: str) -> bool:
 def is_pre_release(name: str) -> bool:
     """Whether a release name parses as a cam, telesync, telecine or screener."""
     parsed: dict[str, Any] = PTN.parse(name)
-    return parsed.get("quality") in PRE_RELEASE_QUALITIES
+    return parsed.get("quality") in PRE_RELEASE_QUALITIES or bool(
+        _PRE_RELEASE_MISSED_BY_PTN.search(name)
+    )
 
 
 def pick_best(
@@ -730,16 +736,19 @@ def pick_best(
     fallback: bool = True,
     absolute: int | None = None,
     prefer_multi_audio: bool = False,
+    quality: ReleaseQuality = ReleaseQuality.HOME,
 ) -> TorrentResult | None:
     """The automatic pick rule over grouped search results.
 
     Pure: no I/O and ``grouped`` is not modified. In order: only releases
     naming exactly this episode (or, with ``episode`` unset, exactly this
     season's pack; with ``season`` unset too, a movie release), never a
-    pre-release capture (``PRE_RELEASE_QUALITIES``), only those with at
+    pre-release capture (``PRE_RELEASE_QUALITIES``) or, for the ``CAPTURE``
+    quality, nothing else; only those not marked as another title and with at
     least ``min_seeders``,
     the ``resolution`` bucket or failing that, with ``fallback``, each lower
-    bucket in ``PICK_RESOLUTION_ORDER`` (never ``Other``), then the most seeded release,
+    bucket in ``PICK_RESOLUTION_ORDER`` (``Other`` only for a capture, which
+    often names no resolution), then the most seeded release,
     ties broken by the larger file. ``None`` when nothing qualifies.
     With ``absolute``, an episode also matches a fansub name carrying that
     absolute number; ``prefer_multi_audio`` ranks multi audio releases first
@@ -760,13 +769,17 @@ def pick_best(
 
     start: int = PICK_RESOLUTION_ORDER.index(resolution)
     buckets = PICK_RESOLUTION_ORDER[start:] if fallback else (resolution,)
+    wants_capture = quality is ReleaseQuality.CAPTURE
+    if wants_capture and fallback:
+        buckets = (*buckets, RES_GROUP_OTHER)
     for bucket in buckets:
         candidates: list[TorrentResult] = [
             result
             for result in grouped.get(bucket, [])
             if result.nbSeeders >= min_seeders
             and targets(result.fileName)
-            and not is_pre_release(result.fileName)
+            and result.titleMatch is not False
+            and is_pre_release(result.fileName) is wants_capture
         ]
         if candidates:
             return max(candidates, key=rank)

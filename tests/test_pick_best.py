@@ -1,6 +1,6 @@
 """Unit tests for the automatic pick rule over grouped search results."""
 
-from medialab_contracts import PICK_RESOLUTIONS
+from medialab_contracts import PICK_RESOLUTIONS, ReleaseQuality
 
 from torrent_downloader.schemas.torrents import TorrentResult
 from torrent_downloader.services.qbittorrent import (
@@ -395,3 +395,51 @@ class TestPreferMultiAudio:
             prefer_multi_audio=True,
         )
         assert picked == single
+
+
+class TestCapture:
+    """``quality=capture`` is for the time before a home release can exist."""
+
+    CAM = _result("Heat.2026.1080p.HDCAM.x264-GRP", seeders=60)
+    FAKE = _result("Heat.2026.1080p.WEB-DL.x264-GRP", seeders=900)
+
+    def _capture(self, grouped: dict[str, list[TorrentResult]], **kwargs) -> TorrentResult | None:
+        return pick_best(
+            grouped,
+            season=None,
+            episode=None,
+            resolution=RES_GROUP_1080,
+            min_seeders=NO_FLOOR,
+            quality=ReleaseQuality.CAPTURE,
+            **kwargs,
+        )
+
+    def test_takes_the_cam_and_not_the_fake(self) -> None:
+        picked = self._capture({RES_GROUP_1080: [self.FAKE, self.CAM]})
+        assert picked is not None and picked.fileName == self.CAM.fileName
+        assert self._capture({RES_GROUP_1080: [self.FAKE]}) is None
+
+    def test_one_without_a_resolution_is_the_last_resort(self) -> None:
+        unlabelled = _result("Heat.2026.TELESYNC.x264-GRP")
+        grouped = {RES_GROUP_OTHER: [unlabelled]}
+        picked = self._capture(grouped)
+        assert picked == unlabelled
+        assert self._capture(grouped, fallback=False) is None
+
+    def test_names_the_parser_does_not_know(self) -> None:
+        assert is_pre_release("Heat.2026.HQCAM.1080p")
+        assert is_pre_release("Heat.2026.PreDVD.Rip.x264")
+        assert not is_pre_release("Heat.2026.1080p.DVDRip")
+
+    def test_a_home_pick_skips_other_titles(self) -> None:
+        other = _result("Heat.Wave.2026.1080p.WEB-DL", seeders=999)
+        other.titleMatch = False
+        wanted = _result("Heat.2026.720p.WEB-DL")
+        picked = pick_best(
+            {RES_GROUP_1080: [other], RES_GROUP_720: [wanted]},
+            season=None,
+            episode=None,
+            resolution=RES_GROUP_1080,
+            min_seeders=NO_FLOOR,
+        )
+        assert picked == wanted

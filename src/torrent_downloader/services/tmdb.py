@@ -14,6 +14,7 @@ from medialab_contracts import (
     EpisodeGroupsResponse,
     GenresResponse,
     MediaType,
+    MovieAvailability,
     Season,
     SeriesEpisodesResponse,
     ShowNumbering,
@@ -201,6 +202,11 @@ RELEASE_TYPE_DIGITAL: int = 4
 RELEASE_TYPE_PHYSICAL: int = 5
 HOME_RELEASE_TYPES: frozenset[int] = frozenset({RELEASE_TYPE_DIGITAL, RELEASE_TYPE_PHYSICAL})
 RELEASE_TYPE_FILTER_SEPARATOR: str = "|"
+RELEASE_TYPE_LIMITED: int = 2
+RELEASE_TYPE_THEATRICAL: int = 3
+CINEMA_RELEASE_TYPES: frozenset[int] = frozenset({RELEASE_TYPE_LIMITED, RELEASE_TYPE_THEATRICAL})
+"""Not premieres (1), after which nothing is out yet."""
+CACHE_KEY_AVAILABILITY: str = "availability"
 ISO_DATE_LENGTH: int = 10
 RELEASED_DATE_PARAM_BY_MEDIA_TYPE: dict[MediaType, str] = {
     MediaType.MOVIE: "release_date.lte",
@@ -298,6 +304,34 @@ def get_discover(
     return result
 
 
+def _dates_of(release_dates: dict[str, Any], types: frozenset[int]) -> list[str]:
+    """ISO dates of these release types in any region."""
+    return [
+        entry["release_date"][:ISO_DATE_LENGTH]
+        for region in release_dates.get("results", [])
+        for entry in region.get("release_dates", [])
+        if entry.get("type") in types and entry.get("release_date")
+    ]
+
+
+def get_movie_availability(movie_id: int) -> MovieAvailability:
+    """The earliest cinema and home release of a movie in any region. TMDB's
+    single release date stands in for the cinema when there is neither."""
+    key = (CACHE_NAMESPACE_DISCOVER, CACHE_KEY_AVAILABILITY, movie_id)
+    cached = app_cache.get(key)
+    if cached is not None:
+        return MovieAvailability.model_validate(cached)
+    data = _tmdb_get(f"movie/{movie_id}", {"append_to_response": ENDPOINT_RELEASE_DATES})
+    releases: dict[str, Any] = data.get(ENDPOINT_RELEASE_DATES) or {}
+    home = min(_dates_of(releases, HOME_RELEASE_TYPES), default=None)
+    cinema = min(_dates_of(releases, CINEMA_RELEASE_TYPES), default=None)
+    if cinema is None and home is None:
+        cinema = data.get(DATE_FIELD_BY_MEDIA_TYPE[MediaType.MOVIE]) or None
+    result = MovieAvailability.model_validate({"cinema_date": cinema, "home_date": home})
+    app_cache.set(key, result.model_dump(mode="json"), expire=config.discover_cache_seconds)
+    return result
+
+
 def _movie_home_release_dates(movie_id: int) -> list[str]:
     """ISO dates of every digital or physical release of a movie, any region.
     Cached per movie, since each recommendation list re-checks the same titles."""
@@ -306,12 +340,7 @@ def _movie_home_release_dates(movie_id: int) -> list[str]:
     if cached is not None:
         return list(cached)
     data: dict[str, Any] = _tmdb_get(f"movie/{movie_id}/{ENDPOINT_RELEASE_DATES}", {})
-    dates = [
-        entry.get("release_date", "")[:ISO_DATE_LENGTH]
-        for region in data.get("results", [])
-        for entry in region.get("release_dates", [])
-        if entry.get("type") in HOME_RELEASE_TYPES and entry.get("release_date")
-    ]
+    dates = _dates_of(data, HOME_RELEASE_TYPES)
     app_cache.set(key, dates, expire=config.discover_cache_seconds)
     return dates
 
