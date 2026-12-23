@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.31.0] - 2026-12-22
+
 ### Added
 
 - `GET /discover/movie/{tmdb_id}/availability`: when a movie is in cinemas and out at home, the earliest in any region (MickMarch/medialab#205).
