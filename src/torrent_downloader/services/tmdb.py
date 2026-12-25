@@ -213,6 +213,7 @@ RELEASE_TYPE_THEATRICAL: int = 3
 CINEMA_RELEASE_TYPES: frozenset[int] = frozenset({RELEASE_TYPE_LIMITED, RELEASE_TYPE_THEATRICAL})
 """Not premieres (1), after which nothing is out yet."""
 CACHE_KEY_AVAILABILITY: str = "availability"
+STATUS_CANCELLED: str = "Canceled"
 CACHE_KEY_LIST: str = "list"
 ISO_DATE_LENGTH: int = 10
 RELEASED_DATE_PARAM_BY_MEDIA_TYPE: dict[MediaType, str] = {
@@ -383,7 +384,8 @@ def _dates_of(release_dates: dict[str, Any], types: frozenset[int]) -> list[str]
 
 def get_movie_availability(movie_id: int) -> MovieAvailability:
     """The earliest cinema and home release of a movie in any region. TMDB's
-    single release date stands in for the cinema when there is neither."""
+    single release date stands in for the cinema when there is neither. Also
+    whether the movie was cancelled."""
     key = (CACHE_NAMESPACE_DISCOVER, CACHE_KEY_AVAILABILITY, movie_id)
     cached = app_cache.get(key)
     if cached is not None:
@@ -394,7 +396,13 @@ def get_movie_availability(movie_id: int) -> MovieAvailability:
     cinema = min(_dates_of(releases, CINEMA_RELEASE_TYPES), default=None)
     if cinema is None and home is None:
         cinema = data.get(DATE_FIELD_BY_MEDIA_TYPE[MediaType.MOVIE]) or None
-    result = MovieAvailability.model_validate({"cinema_date": cinema, "home_date": home})
+    result = MovieAvailability.model_validate(
+        {
+            "cinema_date": cinema,
+            "home_date": home,
+            "is_cancelled": data.get(FIELD_STATUS) == STATUS_CANCELLED,
+        }
+    )
     app_cache.set(key, result.model_dump(mode="json"), expire=config.discover_cache_seconds)
     return result
 

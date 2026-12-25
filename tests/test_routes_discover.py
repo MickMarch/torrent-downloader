@@ -138,7 +138,7 @@ class TestAvailabilityRoute:
     def test_returns_the_dates(self, client: TestClient, mocker: MockerFixture) -> None:
         found = MovieAvailability.model_validate({"cinema_date": "2026-05-02"})
         mocker.patch(f"{ROUTER}.get_movie_availability", return_value=found)
-        assert client.get(self.URL).json() == {"cinema_date": "2026-05-02", "home_date": None}
+        assert client.get(self.URL).json() == found.model_dump(mode="json")
 
     def test_unknown_movie_and_tmdb_away(self, client: TestClient, mocker: MockerFixture) -> None:
         get = mocker.patch(f"{ROUTER}.get_movie_availability", side_effect=TmdbNotFoundError("x"))

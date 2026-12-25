@@ -435,5 +435,12 @@ class TestMovieAvailability:
     def test_no_dates_by_region(self, cache, mocker: MockerFixture) -> None:
         assert self._get(mocker, {}, "1931-01-01") == ("1931-01-01", None)
 
+    @pytest.mark.parametrize(("status", "cancelled"), [("Canceled", True), ("Planned", False)])
+    def test_a_cancelled_movie(
+        self, cache, mocker: MockerFixture, status: str, cancelled: bool
+    ) -> None:
+        _routed_get(mocker, {"/movie/11": {"status": status}})
+        assert tmdb.get_movie_availability(11).is_cancelled is cancelled
+
     def test_nothing_known(self, cache, mocker: MockerFixture) -> None:
         assert self._get(mocker, {"results": []}) == (None, None)
