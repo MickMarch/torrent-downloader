@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.35.0] - 2026-12-25
+
 ### Added
 
 - `imdb_id` on `GET /search/tmdb/{media_type}/{tmdb_id}/full`, in the same TMDB call (MickMarch/medialab#252).
