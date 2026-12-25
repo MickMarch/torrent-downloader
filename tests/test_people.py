@@ -96,6 +96,34 @@ class TestShow:
         assert title.networks
 
 
+class TestImdbId:
+    @pytest.mark.parametrize(
+        ("media_type", "fixture"), [(MediaType.MOVIE, "movie"), (MediaType.SHOW, "tv")]
+    )
+    @pytest.mark.parametrize(
+        ("external_ids", "imdb_id"),
+        [
+            ({"external_ids": {"imdb_id": "tt15239678"}}, "tt15239678"),
+            ({"external_ids": {"imdb_id": ""}}, None),
+            ({"external_ids": {"imdb_id": None}}, None),
+            ({}, None),
+        ],
+    )
+    def test_comes_with_the_title(
+        self,
+        mocker: MockerFixture,
+        media_type: MediaType,
+        fixture: str,
+        external_ids: dict[str, Any],
+        imdb_id: str | None,
+    ) -> None:
+        payload = {k: v for k, v in FIXTURES[fixture].items() if k != "external_ids"}
+        get = _tmdb(mocker, {**payload, **external_ids})
+        assert people.get_title_detail(media_type, DUNE_ID).imdb_id == imdb_id
+        get.assert_called_once()
+        assert "external_ids" in get.call_args.args[1]["append_to_response"].split(",")
+
+
 class TestPerson:
     def test_one_call_with_combined_credits(self, mocker: MockerFixture) -> None:
         get = _tmdb(mocker, FIXTURES["person"])

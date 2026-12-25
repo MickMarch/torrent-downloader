@@ -44,10 +44,15 @@ APPEND_CREDITS: str = "credits"
 APPEND_RELEASE_DATES: str = "release_dates"
 APPEND_AGGREGATE_CREDITS: str = "aggregate_credits"
 APPEND_CONTENT_RATINGS: str = "content_ratings"
+APPEND_EXTERNAL_IDS: str = "external_ids"
 APPEND_COMBINED_CREDITS: str = "combined_credits"
 APPEND_BY_MEDIA_TYPE: dict[MediaType, str] = {
-    MediaType.MOVIE: APPEND_SEPARATOR.join((APPEND_CREDITS, APPEND_RELEASE_DATES)),
-    MediaType.SHOW: APPEND_SEPARATOR.join((APPEND_AGGREGATE_CREDITS, APPEND_CONTENT_RATINGS)),
+    MediaType.MOVIE: APPEND_SEPARATOR.join(
+        (APPEND_CREDITS, APPEND_RELEASE_DATES, APPEND_EXTERNAL_IDS)
+    ),
+    MediaType.SHOW: APPEND_SEPARATOR.join(
+        (APPEND_AGGREGATE_CREDITS, APPEND_CONTENT_RATINGS, APPEND_EXTERNAL_IDS)
+    ),
 }
 MEDIA_TYPE_BY_TMDB_TYPE: dict[str, MediaType] = {v: k for k, v in TMDB_TYPE_BY_MEDIA_TYPE.items()}
 
@@ -57,6 +62,7 @@ FIELD_COUNTRY: str = "iso_3166_1"
 FIELD_CERTIFICATION: str = "certification"
 FIELD_RATING: str = "rating"
 FIELD_RELEASE_DATES: str = "release_dates"
+FIELD_IMDB_ID: str = "imdb_id"
 FIELD_NAME: str = "name"
 FIELD_ID: str = "id"
 FIELD_JOB: str = "job"
@@ -265,6 +271,7 @@ def _to_title(raw: dict[str, Any], media_type: MediaType) -> TitleDetail:
     return TitleDetail(
         media_type=media_type,
         tmdb_id=raw[FIELD_ID],
+        imdb_id=(raw.get(APPEND_EXTERNAL_IDS) or {}).get(FIELD_IMDB_ID) or None,
         title=raw.get(TITLE_FIELD_BY_MEDIA_TYPE[media_type]) or "",
         year=_year(raw, media_type),
         tagline=raw.get(FIELD_TAGLINE) or "",
