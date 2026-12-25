@@ -1,6 +1,6 @@
 """Discover lists that are not genres: when each is shown and what it asks TMDB."""
 
-from datetime import date
+from datetime import UTC, date, datetime, timedelta, timezone
 from typing import Any
 
 import pytest
@@ -23,6 +23,7 @@ def _raw(*ids: int) -> list[dict[str, Any]]:
 def asked(mocker: MockerFixture) -> Any:
     mocker.patch.object(tmdb, "app_cache", mocker.MagicMock(get=mocker.Mock(return_value=None)))
     mocker.patch.object(tmdb, "_today", return_value="2026-12-24")
+    mocker.patch.object(tmdb, "_local_date", return_value=date(2026, 12, 24))
     page = {"results": _raw(1, 2), "page": 1, "total_pages": 3}
     return mocker.patch.object(tmdb, "_tmdb_get", return_value=page)
 
@@ -129,5 +130,13 @@ def test_the_genre_list_names_todays_lists(client: TestClient, asked: Any) -> No
 def test_cached_genres_still_follow_the_calendar(client: TestClient, mocker: MockerFixture) -> None:
     cached = {**GENRE_LIST, "lists": ["trending", "christmas", "kids"]}
     mocker.patch.object(tmdb, "app_cache", mocker.MagicMock(get=mocker.Mock(return_value=cached)))
-    mocker.patch.object(tmdb, "_today", return_value="2027-04-01")
+    mocker.patch.object(tmdb, "_local_date", return_value=date(2027, 4, 1))
     assert client.get(f"{URL}/movie/genres").json()["lists"] == ["trending", "kids"]
+
+
+def test_the_season_ends_at_midnight_at_home(mocker: MockerFixture) -> None:
+    evening = datetime(2027, 2, 14, 19, 30, tzinfo=timezone(timedelta(hours=-5)))
+    clock = mocker.patch.object(tmdb, "datetime")
+    clock.now.return_value.astimezone.return_value = evening
+    assert evening.astimezone(UTC).day == 15
+    assert DiscoverList.VALENTINES in lists_on(tmdb._local_date(), MediaType.MOVIE)

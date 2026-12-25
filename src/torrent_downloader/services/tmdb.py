@@ -225,6 +225,11 @@ def _today() -> str:
     return datetime.now(UTC).date().isoformat()
 
 
+def _local_date() -> date:
+    """The day at home (``TZ``): Halloween ends at midnight there, not in UTC."""
+    return datetime.now().astimezone().date()
+
+
 def _tmdb_get(path: str, params: dict[str, Any]) -> dict[str, Any]:
     if not config.tmdb_api_key:
         raise TmdbUnavailableError("TMDB API key is not configured.")
@@ -460,8 +465,7 @@ def get_genres(media_type: MediaType) -> GenresResponse:
     """TMDB's genre list for the media type, in ``target_language``, and the
     other lists on offer today."""
     genres = _tmdb_genres(media_type)
-    today = date.fromisoformat(_today())
-    return GenresResponse(genres=genres, lists=lists_on(today, media_type))
+    return GenresResponse(genres=genres, lists=lists_on(_local_date(), media_type))
 
 
 def _tmdb_genres(media_type: MediaType) -> list[Genre]:
