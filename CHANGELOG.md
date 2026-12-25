@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- `list` on `GET /discover/{media_type}`: Christmas, Halloween, Summer, Winter,
+  Valentine's and Kids, and `lists` on the genre list with the ones on offer
+  today (MickMarch/medialab#241).
+
 ## [1.32.0] - 2026-12-23
 
 ### Added

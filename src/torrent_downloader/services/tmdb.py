@@ -1,17 +1,20 @@
 """TMDB API client functions: multi-search, details, discover lists, episodes, videos."""
 
 from collections.abc import Callable, Iterator
-from datetime import UTC, datetime
+from datetime import UTC, date, datetime
+from itertools import chain, zip_longest
 from typing import Any
 
 import requests
 from medialab_contracts import (
     CREDENTIAL_TMDB_API_KEY,
     DiscoverItem,
+    DiscoverList,
     DiscoverResponse,
     Episode,
     EpisodeGroupInfo,
     EpisodeGroupsResponse,
+    Genre,
     GenresResponse,
     MediaType,
     MovieAvailability,
@@ -27,6 +30,7 @@ from torrent_downloader.core.cache import app_cache
 from torrent_downloader.core.config import config
 from torrent_downloader.core.credentials import credentials
 from torrent_downloader.core.logger import app_logger
+from torrent_downloader.services.discover_lists import QUERIES, ListQuery, lists_on
 from torrent_downloader.services.numbering import (
     GroupSeason,
     build_numbering,
@@ -209,6 +213,7 @@ RELEASE_TYPE_THEATRICAL: int = 3
 CINEMA_RELEASE_TYPES: frozenset[int] = frozenset({RELEASE_TYPE_LIMITED, RELEASE_TYPE_THEATRICAL})
 """Not premieres (1), after which nothing is out yet."""
 CACHE_KEY_AVAILABILITY: str = "availability"
+CACHE_KEY_LIST: str = "list"
 ISO_DATE_LENGTH: int = 10
 RELEASED_DATE_PARAM_BY_MEDIA_TYPE: dict[MediaType, str] = {
     MediaType.MOVIE: "release_date.lte",
@@ -249,6 +254,15 @@ def _to_discover_item(raw: dict[str, Any], media_type: MediaType) -> DiscoverIte
     )
 
 
+def _out_at_home_params(media_type: MediaType, today: str) -> dict[str, Any]:
+    params: dict[str, Any] = {RELEASED_DATE_PARAM_BY_MEDIA_TYPE[media_type]: today}
+    if media_type is MediaType.MOVIE:
+        params["with_release_type"] = RELEASE_TYPE_FILTER_SEPARATOR.join(
+            str(kind) for kind in sorted(HOME_RELEASE_TYPES)
+        )
+    return params
+
+
 def get_discover(
     media_type: MediaType,
     genre: int | None = None,
@@ -286,11 +300,7 @@ def get_discover(
         if genre is not None:
             params["with_genres"] = genre
         if today is not None:
-            params[RELEASED_DATE_PARAM_BY_MEDIA_TYPE[media_type]] = today
-            if released_movie:
-                params["with_release_type"] = RELEASE_TYPE_FILTER_SEPARATOR.join(
-                    str(kind) for kind in sorted(HOME_RELEASE_TYPES)
-                )
+            params |= _out_at_home_params(media_type, today)
     data: dict[str, Any] = _tmdb_get(path, params)
 
     results: list[dict[str, Any]] = data.get("results", [])
@@ -300,6 +310,56 @@ def get_discover(
         items=[_to_discover_item(raw, media_type) for raw in results],
         page=data.get("page", page),
         total_pages=min(data.get("total_pages", page), TMDB_MAX_PAGE),
+        cached_at=datetime.now(UTC),
+    )
+    app_cache.set(key, result.model_dump(mode="json"), expire=config.discover_cache_seconds)
+    return result
+
+
+def get_discover_list(
+    media_type: MediaType, listing: DiscoverList, page: int = TMDB_FIRST_PAGE
+) -> DiscoverResponse:
+    """One page of a list that is not a genre. A list made of several queries
+    takes a title from each in turn, and names none twice on a page.
+    Raises ``KeyError`` for a list this media type does not have."""
+    if listing is DiscoverList.TRENDING:
+        return get_discover(media_type, page=page)
+    queries: tuple[ListQuery, ...] = QUERIES[media_type][listing]
+    today: str = _today()
+    key = (
+        CACHE_NAMESPACE_DISCOVER,
+        CACHE_KEY_LIST,
+        media_type.value,
+        listing.value,
+        page,
+        config.target_language,
+        today,
+    )
+    cached = app_cache.get(key)
+    if cached is not None:
+        return DiscoverResponse.model_validate(cached)
+
+    path: str = f"{ENDPOINT_DISCOVER}/{TMDB_TYPE_BY_MEDIA_TYPE[media_type]}"
+    pages: list[dict[str, Any]] = [
+        _tmdb_get(
+            path,
+            {
+                "page": page,
+                **query.params,
+                **(_out_at_home_params(media_type, today) if query.out_at_home else {}),
+            },
+        )
+        for query in queries
+    ]
+    in_turn = chain.from_iterable(zip_longest(*(data.get("results", []) for data in pages)))
+    by_id: dict[int, dict[str, Any]] = {}
+    for raw in in_turn:
+        if raw is not None:
+            by_id.setdefault(raw["id"], raw)
+    result = DiscoverResponse(
+        items=[_to_discover_item(raw, media_type) for raw in by_id.values()],
+        page=page,
+        total_pages=min(max(data.get("total_pages", page) for data in pages), TMDB_MAX_PAGE),
         cached_at=datetime.now(UTC),
     )
     app_cache.set(key, result.model_dump(mode="json"), expire=config.discover_cache_seconds)
@@ -397,17 +457,24 @@ def get_recommendations(
 
 
 def get_genres(media_type: MediaType) -> GenresResponse:
-    """TMDB's genre list for the media type, in ``target_language``."""
+    """TMDB's genre list for the media type, in ``target_language``, and the
+    other lists on offer today."""
+    genres = _tmdb_genres(media_type)
+    today = date.fromisoformat(_today())
+    return GenresResponse(genres=genres, lists=lists_on(today, media_type))
+
+
+def _tmdb_genres(media_type: MediaType) -> list[Genre]:
     key = (CACHE_NAMESPACE_DISCOVER, ENDPOINT_GENRES, media_type.value, config.target_language)
     cached = app_cache.get(key)
     if cached is not None:
-        return GenresResponse.model_validate(cached)
+        return GenresResponse.model_validate(cached).genres
 
     tmdb_type: str = TMDB_TYPE_BY_MEDIA_TYPE[media_type]
     data: dict[str, Any] = _tmdb_get(f"{ENDPOINT_GENRES}/{tmdb_type}/list", {})
     result = GenresResponse.model_validate({"genres": data.get("genres", [])})
     app_cache.set(key, result.model_dump(mode="json"), expire=config.discover_cache_seconds)
-    return result
+    return result.genres
 
 
 # Series episodes: every season and episode of a show, specials excluded.
