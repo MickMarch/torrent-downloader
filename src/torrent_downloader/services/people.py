@@ -33,7 +33,8 @@ from torrent_downloader.services.tmdb import (
 )
 
 CACHE_NAMESPACE_PEOPLE: str = "tmdb_people"
-CACHE_KIND_TITLE: str = "title"
+# Renamed when a stored title lacks something new, so none is served without it.
+CACHE_KIND_TITLE: str = "title-with-imdb"
 # Versioned so person entries cached before the guest flag existed are not reused.
 CACHE_KIND_PERSON: str = "person_v2"
 CACHE_KIND_SEARCH: str = "search"

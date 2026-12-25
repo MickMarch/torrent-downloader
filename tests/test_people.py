@@ -123,6 +123,17 @@ class TestImdbId:
         get.assert_called_once()
         assert "external_ids" in get.call_args.args[1]["append_to_response"].split(",")
 
+    def test_a_title_stored_before_there_were_ids_is_read_again(
+        self, mocker: MockerFixture, empty_cache: dict[Any, Any]
+    ) -> None:
+        _tmdb(mocker, {**FIXTURES["movie"], "external_ids": {"imdb_id": "tt1"}})
+        people.get_title_detail(MediaType.MOVIE, DUNE_ID)
+        ((key, stored),) = list(empty_cache.items())
+        old_key = tuple("title" if part == people.CACHE_KIND_TITLE else part for part in key)
+        empty_cache.clear()
+        empty_cache[old_key] = {**stored, "imdb_id": None}
+        assert people.get_title_detail(MediaType.MOVIE, DUNE_ID).imdb_id == "tt1"
+
 
 class TestPerson:
     def test_one_call_with_combined_credits(self, mocker: MockerFixture) -> None:
