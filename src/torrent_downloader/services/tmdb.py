@@ -212,7 +212,8 @@ RELEASE_TYPE_LIMITED: int = 2
 RELEASE_TYPE_THEATRICAL: int = 3
 CINEMA_RELEASE_TYPES: frozenset[int] = frozenset({RELEASE_TYPE_LIMITED, RELEASE_TYPE_THEATRICAL})
 """Not premieres (1), after which nothing is out yet."""
-CACHE_KEY_AVAILABILITY: str = "availability"
+# Entries under the plain name do not say whether a movie was cancelled.
+CACHE_KEY_AVAILABILITY: str = "availability-2"
 STATUS_CANCELLED: str = "Canceled"
 CACHE_KEY_LIST: str = "list"
 ISO_DATE_LENGTH: int = 10
