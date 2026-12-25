@@ -96,6 +96,45 @@ class TestShow:
         assert title.networks
 
 
+class TestImdbId:
+    @pytest.mark.parametrize(
+        ("media_type", "fixture"), [(MediaType.MOVIE, "movie"), (MediaType.SHOW, "tv")]
+    )
+    @pytest.mark.parametrize(
+        ("external_ids", "imdb_id"),
+        [
+            ({"external_ids": {"imdb_id": "tt15239678"}}, "tt15239678"),
+            ({"external_ids": {"imdb_id": ""}}, None),
+            ({"external_ids": {"imdb_id": None}}, None),
+            ({}, None),
+        ],
+    )
+    def test_comes_with_the_title(
+        self,
+        mocker: MockerFixture,
+        media_type: MediaType,
+        fixture: str,
+        external_ids: dict[str, Any],
+        imdb_id: str | None,
+    ) -> None:
+        payload = {k: v for k, v in FIXTURES[fixture].items() if k != "external_ids"}
+        get = _tmdb(mocker, {**payload, **external_ids})
+        assert people.get_title_detail(media_type, DUNE_ID).imdb_id == imdb_id
+        get.assert_called_once()
+        assert "external_ids" in get.call_args.args[1]["append_to_response"].split(",")
+
+    def test_a_title_stored_before_there_were_ids_is_read_again(
+        self, mocker: MockerFixture, empty_cache: dict[Any, Any]
+    ) -> None:
+        _tmdb(mocker, {**FIXTURES["movie"], "external_ids": {"imdb_id": "tt1"}})
+        people.get_title_detail(MediaType.MOVIE, DUNE_ID)
+        ((key, stored),) = list(empty_cache.items())
+        old_key = tuple("title" if part == people.CACHE_KIND_TITLE else part for part in key)
+        empty_cache.clear()
+        empty_cache[old_key] = {**stored, "imdb_id": None}
+        assert people.get_title_detail(MediaType.MOVIE, DUNE_ID).imdb_id == "tt1"
+
+
 class TestPerson:
     def test_one_call_with_combined_credits(self, mocker: MockerFixture) -> None:
         get = _tmdb(mocker, FIXTURES["person"])
