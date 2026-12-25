@@ -2,19 +2,27 @@
 
 from fastapi import APIRouter, Query, Request
 from fastapi import status as fastapi_status
-from medialab_contracts import DiscoverResponse, GenresResponse, MediaType, MovieAvailability
+from medialab_contracts import (
+    DiscoverList,
+    DiscoverResponse,
+    GenresResponse,
+    MediaType,
+    MovieAvailability,
+)
 
 from torrent_downloader.core.constants import TAG_DISCOVER
 from torrent_downloader.core.errors import AppException, ErrorCode
 from torrent_downloader.core.limiter import RATE_LIMIT_SEARCH, limiter
 from torrent_downloader.core.logger import app_logger
 from torrent_downloader.schemas.errors import ErrorResponse
+from torrent_downloader.services.discover_lists import QUERIES
 from torrent_downloader.services.tmdb import (
     TMDB_FIRST_PAGE,
     TMDB_MAX_PAGE,
     TmdbNotFoundError,
     TmdbUnavailableError,
     get_discover,
+    get_discover_list,
     get_genres,
     get_movie_availability,
     get_recommendations,
@@ -23,6 +31,7 @@ from torrent_downloader.services.tmdb import (
 router = APIRouter(prefix="/discover", tags=[TAG_DISCOVER])
 
 RECOMMENDATIONS_MIN_LIMIT: int = 1
+_LIST_QUERY = Query(default=None, alias="list")
 
 _DISCOVER_ERROR_RESPONSES = {
     403: {"model": ErrorResponse, "description": "Missing or invalid API key."},
@@ -41,11 +50,25 @@ def _tmdb_unavailable(error: TmdbUnavailableError) -> AppException:
     )
 
 
+def _require_list(media_type: MediaType, listing: DiscoverList, *, alone: bool) -> None:
+    if not alone:
+        detail = "A list goes with neither a genre nor released."
+    elif listing is not DiscoverList.TRENDING and listing not in QUERIES[media_type]:
+        detail = f"There is no {listing.value} list for a {media_type.value}."
+    else:
+        return
+    raise AppException(
+        status_code=fastapi_status.HTTP_422_UNPROCESSABLE_CONTENT,
+        code=ErrorCode.INVALID_INPUT,
+        detail=detail,
+    )
+
+
 @router.get(
     "/{media_type}",
     response_model=DiscoverResponse,
     status_code=fastapi_status.HTTP_200_OK,
-    summary="Returns trending titles, or the most popular in a genre or already released.",
+    summary="Returns trending titles, a list, or the most popular in a genre or already released.",
     responses=_DISCOVER_ERROR_RESPONSES,
 )
 @limiter.limit(RATE_LIMIT_SEARCH)
@@ -55,11 +78,17 @@ def api_discover(
     genre: int | None = None,
     page: int = Query(default=TMDB_FIRST_PAGE, ge=TMDB_FIRST_PAGE, le=TMDB_MAX_PAGE),
     released: bool = False,
+    listing: DiscoverList | None = _LIST_QUERY,
 ) -> DiscoverResponse:
     """One TMDB page: trending this week without ``genre``, popular in ``genre``
     with it. ``released`` replaces trending with the most popular titles
-    already out at home (digital or physical for movies, aired for shows)."""
+    already out at home (digital or physical for movies, aired for shows). ``list`` is one of the
+    lists that are not a genre, in season or not, and goes with neither."""
+    if listing is not None:
+        _require_list(media_type, listing, alone=genre is None and not released)
     try:
+        if listing is not None:
+            return get_discover_list(media_type, listing, page=page)
         return get_discover(media_type, genre=genre, page=page, released=released)
     except TmdbUnavailableError as error:
         raise _tmdb_unavailable(error) from error
@@ -117,7 +146,7 @@ def api_movie_availability(request: Request, tmdb_id: int) -> MovieAvailability:
     "/{media_type}/genres",
     response_model=GenresResponse,
     status_code=fastapi_status.HTTP_200_OK,
-    summary="Returns TMDB's genre list for the media type.",
+    summary="Returns TMDB's genre list for the media type, and today's other lists.",
     responses=_DISCOVER_ERROR_RESPONSES,
 )
 @limiter.limit(RATE_LIMIT_SEARCH)
