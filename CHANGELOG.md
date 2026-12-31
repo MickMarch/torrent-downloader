@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- Program files (`.exe` and the like) are left out of every download: qBittorrent is told so before a torrent is added, and patterns of your own stay, also those saved while the setting was off (MickMarch/medialab#270).
+- `DCPRip` releases count as cinema recordings and are not picked as a home release (MickMarch/medialab#270).
+- Releases dubbed in Ukrainian (`Ukr Dub`) are recognised by the language filter (MickMarch/medialab#270).
+
 ## [1.36.0] - 2026-12-31
 
 ### Added

@@ -33,6 +33,12 @@ class TestParseLanguages:
             ("Movie.Name.2021.1080p.BluRay.x264.DUAL", [], True),
             ("Movie Name (2021) [1080p] [WEBRip] [5.1] [YTS.MX]", [], False),
             ("Obsession.2026.1080p.AMZN.WEB-DL.DDP5.1.H264.MP4-BTM", [], False),
+            ("MOVIE NAME (2026) 720p HC DCPRip AAC5 1 [Ukr Dub]", ["Ukrainian"], False),
+            ("Movie.Name.2026.1080p.WEB-DL.Czech.Dubbed", ["Czech"], False),
+            ("Movie Name 2026 1080p WEB-DL [Eng Dub]", ["English"], False),
+            ("Movie Name 2026 1080p LINE DUB", [], False),
+            ("Movie Name 2026 1080p WEB-DL [Ukr Dub + Original]", ["Ukrainian"], True),
+            ("Dub House 2026 1080p WEB-DL", [], False),
         ],
     )
     def test_parses(self, name: str, languages: list[str], multi: bool) -> None:
