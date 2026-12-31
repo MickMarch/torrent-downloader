@@ -87,10 +87,22 @@ PICK_RESOLUTION_ORDER: tuple[str, ...] = PICK_RESOLUTIONS
 # automatic pick never takes one; manual search still lists them.
 PRE_RELEASE_QUALITIES: frozenset[str] = frozenset({"Cam", "Telesync", "Telecine", "Screener"})
 _PRE_RELEASE_MISSED_BY_PTN = re.compile(
-    r"\b(?:(?:hq[ ._-]?cam|pre[ ._-]?dvd|pdvd|hd[ ._-]?t[sc])(?:[ ._-]?rip)?"
+    r"\b(?:dcp[ ._-]?rip|(?:hq[ ._-]?cam|pre[ ._-]?dvd|pdvd|hd[ ._-]?t[sc])(?:[ ._-]?rip)?"
     r"|ts[ ._-]?rip|web[ ._-]?scr(?:eener)?)\b",
     re.IGNORECASE,
 )
+
+EXCLUDED_FILES_ENABLED_KEY: str = "excluded_file_names_enabled"
+EXCLUDED_FILES_KEY: str = "excluded_file_names"
+PROGRAM_PATTERNS: tuple[str, ...] = tuple(
+    f"*.{extension}"
+    for extension in (
+        *("exe", "scr", "pif", "bat", "cmd", "msi", "msix", "appx", "lnk", "url"),
+        *("ps1", "vbs", "vbe", "js", "jse", "wsf", "hta", "jar", "reg", "cpl", "dll"),
+    )
+)
+"""What Windows runs on a double click. qBittorrent ignores the case, and looks at the
+names of folders too: ``*.com`` would leave out a video in ``Movie.site.com``."""
 
 MAGNET_URL_PREFIX: str = "magnet:?"
 TORRENT_FILE_SUFFIX: str = ".torrent"
@@ -208,6 +220,23 @@ def matches_vpn_allowlist(current_interface: str, allowlist: Sequence[str]) -> b
         return False
 
     return normalized in {name.strip().lower() for name in allowlist}
+
+
+def block_programs(client: qbittorrentapi.Client) -> None:
+    """Make qBittorrent leave program files out of every torrent added from now on: a
+    video never comes as one. Patterns the user added stay."""
+    preferences: dict[str, Any] = client.app_preferences()
+    present = str(preferences.get(EXCLUDED_FILES_KEY, "")).splitlines()
+    missing = [pattern for pattern in PROGRAM_PATTERNS if pattern not in present]
+    if preferences.get(EXCLUDED_FILES_ENABLED_KEY) is True and not missing:
+        return
+    client.app_set_preferences(
+        {
+            EXCLUDED_FILES_ENABLED_KEY: True,
+            EXCLUDED_FILES_KEY: "\n".join([*filter(str.strip, present), *missing]),
+        }
+    )
+    app_logger.info("qBittorrent now leaves out program files.")
 
 
 def is_vpn_bound(

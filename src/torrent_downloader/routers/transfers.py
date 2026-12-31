@@ -17,6 +17,7 @@ from torrent_downloader.schemas.errors import ErrorResponse
 from torrent_downloader.schemas.transfers import TransferHashInfo, TransferInfoResponse
 from torrent_downloader.services.qbittorrent import (
     NO_INTERFACES_CONFIGURED,
+    block_programs,
     get_active_transfers,
     get_torrent_client,
     has_transfer,
@@ -170,6 +171,7 @@ def api_trigger_download(request: Request, payload: DownloadRequest) -> Download
     pre_add_hashes = set() if is_magnet else _snapshot_hashes(client)
 
     try:
+        block_programs(client)
         client.torrents_add(urls=add_url, save_path=save_path)
     except Conflict409Error:
         return DownloadResponse(

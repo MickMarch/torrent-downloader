@@ -40,6 +40,25 @@ LANGUAGE_NAMES: dict[str, str] = {
 
 _MULTI_AUDIO_PATTERN = re.compile(r"(?<![a-z0-9])(multi|dual[\s._-]?audio|dual)(?![a-z0-9])", re.I)
 
+_DUB_PATTERN = re.compile(r"(?<![a-z])([a-z]+)[\s._-]*dub(?:bed)?(?![a-z])", re.I)
+_DUBS_MISSED_BY_PTN: dict[str, str] = {
+    "ukr": "Ukrainian",
+    "cze": "Czech",
+    "hun": "Hungarian",
+    "pol": "Polish",
+    "por": "Portuguese",
+    "tur": "Turkish",
+    "farsi": "Persian",
+    **{
+        name.lower(): name
+        for name in (
+            *("Ukrainian", "Czech", "Hungarian", "Turkish", "Thai", "Vietnamese", "Bulgarian"),
+            *("Romanian", "Greek", "Persian", "Kazakh", "Serbian", "Croatian", "Slovak"),
+            *("Indonesian", "Malay", "Cantonese"),
+        )
+    },
+}
+
 
 class LanguageFilter(str, Enum):
     LENIENT = "lenient"
@@ -62,6 +81,9 @@ def parse_languages(file_name: str) -> tuple[list[str], bool]:
         languages = [language]
     else:
         languages = []
+    if not languages:
+        dubs = (_DUBS_MISSED_BY_PTN.get(word.lower()) for word in _DUB_PATTERN.findall(file_name))
+        languages = list(dict.fromkeys(dub for dub in dubs if dub))
     return languages, bool(_MULTI_AUDIO_PATTERN.search(file_name))
 
 
