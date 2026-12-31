@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- `GET /search/tmdb/show/{id}/origin`: the countries and original language of a show, and whether another show has the same name (MickMarch/medialab#274).
+
 ## [1.38.0] - 2026-12-31
 
 ### Added

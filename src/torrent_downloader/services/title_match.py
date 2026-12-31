@@ -64,6 +64,10 @@ def _normalize(title: str) -> str:
     return "".join(char for char in spelled if char.isalnum())
 
 
+def is_same_title(one: str, other: str) -> bool:
+    return _normalize(one) == _normalize(other)
+
+
 def _title_forms(name: str, parsed_title: str, media_type: MediaType) -> set[str]:
     if parse_absolute_episode(name) is not None:
         parsed_title = _ABSOLUTE_SUFFIX.sub("", parsed_title)

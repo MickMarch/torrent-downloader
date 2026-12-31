@@ -22,6 +22,7 @@ from medialab_contracts import (
     Season,
     SeriesEpisodesResponse,
     ShowNumbering,
+    ShowOrigin,
     Video,
     VideosResponse,
     VideoType,
@@ -39,7 +40,7 @@ from torrent_downloader.services.numbering import (
     parse_group_seasons,
     select_auto,
 )
-from torrent_downloader.services.title_match import split_country
+from torrent_downloader.services.title_match import is_same_title, split_country
 
 TMDB_BASE_URL: str = "https://api.themoviedb.org/3"
 TMDB_SEARCH_URL: str = f"{TMDB_BASE_URL}/search/multi"
@@ -616,6 +617,9 @@ FIELD_PRODUCTION_COUNTRIES: str = "production_countries"
 FIELD_COUNTRY_CODE: str = "iso_3166_1"
 FIELD_ORIGINAL_NAME: str = "original_name"
 FIELD_ALTERNATIVE_TITLE: str = "title"
+FIELD_ORIGINAL_LANGUAGE: str = "original_language"
+ENDPOINT_SEARCH_TV: str = "search/tv"
+PARAM_QUERY: str = "query"
 
 
 @dataclass(frozen=True)
@@ -640,12 +644,43 @@ def get_show_identity(series_id: int) -> ShowIdentity:
             names = [name for name in names if name and name.casefold() != base.casefold()]
         return {
             "names": list(dict.fromkeys(name for name in names if name)),
-            "countries": raw.get(FIELD_ORIGIN_COUNTRY)
-            or [made[FIELD_COUNTRY_CODE] for made in raw.get(FIELD_PRODUCTION_COUNTRIES) or []],
+            "countries": _countries_of(raw),
         }
 
     key = (CACHE_NAMESPACE_DISCOVER, "identity", series_id, config.target_language)
     return ShowIdentity(**_cached(key, fetch))
+
+
+def _countries_of(raw: dict[str, Any]) -> list[str]:
+    return raw.get(FIELD_ORIGIN_COUNTRY) or [
+        made[FIELD_COUNTRY_CODE] for made in raw.get(FIELD_PRODUCTION_COUNTRIES) or []
+    ]
+
+
+def get_show_origin(series_id: int) -> ShowOrigin:
+    def fetch() -> dict[str, Any]:
+        raw = _tmdb_get(f"{ENDPOINT_TV}/{series_id}", {})
+        name = raw.get(FIELD_NAME) or ""
+        return {
+            "tmdb_id": series_id,
+            "countries": _countries_of(raw),
+            "original_language": raw.get(FIELD_ORIGINAL_LANGUAGE) or "",
+            "shares_name": bool(name) and _is_name_shared(series_id, name),
+        }
+
+    key = (CACHE_NAMESPACE_DISCOVER, "origin", series_id, config.target_language)
+    return ShowOrigin(**_cached(key, fetch))
+
+
+def _is_name_shared(series_id: int, name: str) -> bool:
+    base, _ = split_country(name)
+    found = _tmdb_get(ENDPOINT_SEARCH_TV, {PARAM_QUERY: base}).get(FIELD_RESULTS_LIST) or []
+    return any(
+        other.get(FIELD_ID) != series_id and is_same_title(base, split_country(called)[0])
+        for other in found
+        for called in (other.get(FIELD_NAME), other.get(FIELD_ORIGINAL_NAME))
+        if called
+    )
 
 
 # Episode numbering: TMDB episode groups of type TV and the map one of them
