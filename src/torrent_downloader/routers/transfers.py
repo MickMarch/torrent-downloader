@@ -225,11 +225,12 @@ def api_get_transfers(request: Request) -> TransferInfoResponse:
             detail="qBittorrent client unavailable.",
         )
 
+    transfers = get_active_transfers(client)
     return TransferInfoResponse(
         status="success",
         message="",
-        data=get_active_transfers(client),
-        is_connected=is_connected(client),
+        data=transfers,
+        is_connected=is_connected(client, transfers),
     )
 
 
