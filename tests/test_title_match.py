@@ -8,7 +8,7 @@ from medialab_contracts import MediaType
 from pytest_mock import MockerFixture
 
 from tests.test_routes_torrent_search import SEARCH_URL, _make_torrent, _patch_pipeline
-from torrent_downloader.services.title_match import is_title_match
+from torrent_downloader.services.title_match import is_title_match, short_country_title
 
 SHOW = MediaType.SHOW
 MOVIE = MediaType.MOVIE
@@ -194,3 +194,69 @@ def test_results_of_both_spellings_are_ranked_together(
     params = {"query": "Show", "alt_query": "Other", "media_type": "show", "season": 1}
     data = client.get(SEARCH_URL, params=params).json()["data"]
     assert [result["nbSeeders"] for result in data["1080p"]] == [9, 5, 50]
+
+
+CZECH = ["CZ", "SK"]
+
+
+@pytest.mark.parametrize(
+    ("name", "title", "countries", "expected"),
+    [
+        # The country is the show's, or it is another show.
+        ("Love Island US S06E01 1080p WEB h264-EDITH", "Love Island", CZECH, False),
+        ("Love.Island.UK.S03E11.720p", "Love Island", CZECH, False),
+        ("Love Island (US) S06 1080p", "Love Island", CZECH, False),
+        ("Love Island US S03E11 720p HEVC", "Love Island", ["GB"], False),
+        ("Love Island UK S03E11 720p", "Love Island", ["GB"], True),
+        ("Love Island S03E11 HDTV x264-JIVE", "Love Island", ["GB"], True),
+        ("Euphoria.US.S01.REPACK.1080p.AMZN.WEBRip", "Euphoria", ["US"], True),
+        ("Euphoria US S02 COMPLETE 1080p WEBRip", "Euphoria", ["US"], True),
+        ("Top.Gear.USA.S01E01.720p", "Top Gear", ["US"], True),
+        ("Top.Gear.USA.S01E01.720p", "Top Gear", ["GB"], False),
+        ("Love Island US 6x01 1080p", "Love Island", CZECH, False),
+        ("Love Island US Series 6 Episode 1 1080p", "Love Island", CZECH, False),
+        ("Love Island CZ S06E01 1080p", "Love Island", CZECH, True),
+        ("The Traitors IE S01E02 1080p", "The Traitors", ["IE"], True),
+        ("Money Heist AKA La Casa de Papel S01E01", "Money Heist", ["ES"], True),
+        # A title that ends in a country goes by any spelling of it, never without.
+        ("Love Island US S06E01 1080p WEB h264-EDITH", "Love Island USA", ["US"], True),
+        ("Love Island USA S06E01 1080p", "Love Island USA", ["US"], True),
+        ("Love Island (US) S06 1080p", "Love Island USA", ["US"], True),
+        ("Love Island AU S02E01 720p", "Love Island Australia", ["AU"], True),
+        ("Love Island S06E01 720p", "Love Island USA", ["US"], False),
+        ("Love Island UK S06E01 720p", "Love Island USA", ["US"], False),
+        ("Love Island Games S01E01 720p", "Love Island USA", ["US"], False),
+        # Titles that only look like they end in one.
+        ("This Is Us S01E01 720p", "This Is Us", ["US"], True),
+        ("The Last of Us S01E01 1080p", "The Last of Us", ["US"], True),
+        ("The Last of S01E01 1080p", "The Last of Us", ["US"], False),
+        # Other shows that share words.
+        ("Botched Up Bodies S01 720p NF WEBRip", "Botched", ["US"], False),
+        ("Celebrity Botched Up Bodies S02E03 HDTV", "Botched", ["US"], False),
+        ("12 Monkeys (2015) Season 1 S01 + Extras (1080p BluRay)", "12 12 12", ["US"], False),
+    ],
+)
+def test_the_country_of_a_show(name: str, title: str, countries: list[str], expected: bool) -> None:
+    assert is_title_match(name, [title], None, SHOW, countries=countries) is expected
+
+
+def test_without_countries_a_country_does_not_matter() -> None:
+    assert is_title_match("Love Island US S06E01", ["Love Island"], None, SHOW)
+
+
+def test_a_title_without_letters_matches_nothing() -> None:
+    assert not is_title_match("Love Island US S06E01", ["!!!"], None, SHOW, countries=["US"])
+
+
+@pytest.mark.parametrize(
+    ("title", "short"),
+    [
+        ("Love Island USA", "Love Island US"),
+        ("Love Island Australia", "Love Island AU"),
+        ("The Traitors (US)", None),
+        ("This Is Us", None),
+        ("Botched", None),
+    ],
+)
+def test_short_country_title(title: str, short: str | None) -> None:
+    assert short_country_title(title) == short

@@ -7,6 +7,7 @@ from collections.abc import Iterable, Iterator, Sequence
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import contextmanager
 from contextvars import ContextVar
+from datetime import date
 from typing import Any
 
 import PTN
@@ -771,6 +772,7 @@ def pick_best(
     prefer_multi_audio: bool = False,
     quality: ReleaseQuality = ReleaseQuality.HOME,
     exclude: Iterable[str] = (),
+    not_before: date | None = None,
 ) -> TorrentResult | None:
     """The automatic pick rule over grouped search results.
 
@@ -787,7 +789,8 @@ def pick_best(
     With ``absolute``, an episode also matches a fansub name carrying that
     absolute number; ``prefer_multi_audio`` ranks multi audio releases first
     inside a bucket, never past the seeder floor. ``exclude`` holds the
-    info-hashes and release names of copies that are never picked.
+    info-hashes and release names of copies that are never picked. A release
+    uploaded before ``not_before`` is another show's; without a date it stays.
     """
     left_out = {text.strip().casefold() for text in exclude if text.strip()}
 
@@ -796,6 +799,10 @@ def pick_best(
         return result.fileName.strip().casefold() in left_out or (
             magnet is not None and magnet[1].casefold() in left_out
         )
+
+    def is_too_old(result: TorrentResult) -> bool:
+        uploaded = result.uploaded_on
+        return not_before is not None and uploaded is not None and uploaded < not_before
 
     def targets(name: str) -> bool:
         if season is None:
@@ -821,6 +828,7 @@ def pick_best(
             if result.nbSeeders >= min_seeders
             and targets(result.fileName)
             and not is_left_out(result)
+            and not is_too_old(result)
             and result.titleMatch is not False
             and is_pre_release(result.fileName) is wants_capture
         ]

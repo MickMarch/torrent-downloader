@@ -18,6 +18,7 @@ from torrent_downloader.services.tmdb import (
     TMDB_APPEND_MAX_SEASONS,
     TmdbUnavailableError,
     get_series_episodes,
+    get_show_identity,
 )
 
 SERIES_ID = 1396
@@ -291,3 +292,40 @@ class TestFailures:
         mocker.patch.object(tmdb.requests, "get", side_effect=requests.ConnectionError("down"))
         with pytest.raises(TmdbUnavailableError):
             get_series_episodes(SERIES_ID)
+
+
+@pytest.mark.usefixtures("cache", "tmdb_config")
+def test_show_identity_names_and_countries(mocker: MockerFixture) -> None:
+    payload = {
+        "name": "Demon Slayer: Kimetsu no Yaiba",
+        "original_name": "鬼滅の刃",
+        "origin_country": ["JP"],
+        "alternative_titles": {"results": [{"title": "Demon Slayer"}, {"title": None}]},
+    }
+    get = _mock_get(mocker, payload)
+    identity = get_show_identity(85937)
+    assert identity.names == ["Demon Slayer: Kimetsu no Yaiba", "鬼滅の刃", "Demon Slayer"]
+    assert identity.countries == ["JP"]
+    assert get_show_identity(85937) == identity
+    assert get.call_count == 1
+
+
+@pytest.mark.usefixtures("cache", "tmdb_config")
+def test_without_an_origin_the_countries_that_made_it_count(mocker: MockerFixture) -> None:
+    _mock_get(
+        mocker,
+        {"name": "X", "origin_country": [], "production_countries": [{"iso_3166_1": "CZ"}]},
+    )
+    assert get_show_identity(5).countries == ["CZ"]
+
+
+@pytest.mark.usefixtures("cache", "tmdb_config")
+def test_a_country_title_never_goes_by_its_bare_name(mocker: MockerFixture) -> None:
+    payload = {
+        "name": "Love Island USA",
+        "original_name": "Love Island USA",
+        "origin_country": ["US"],
+        "alternative_titles": {"results": [{"title": "Love Island"}]},
+    }
+    _mock_get(mocker, payload)
+    assert get_show_identity(90521).names == ["Love Island USA"]

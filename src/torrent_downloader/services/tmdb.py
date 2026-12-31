@@ -1,6 +1,7 @@
 """TMDB API client functions: multi-search, details, discover lists, episodes, videos."""
 
 from collections.abc import Callable, Iterator
+from dataclasses import dataclass
 from datetime import UTC, date, datetime
 from itertools import chain, zip_longest
 from typing import Any
@@ -38,6 +39,7 @@ from torrent_downloader.services.numbering import (
     parse_group_seasons,
     select_auto,
 )
+from torrent_downloader.services.title_match import split_country
 
 TMDB_BASE_URL: str = "https://api.themoviedb.org/3"
 TMDB_SEARCH_URL: str = f"{TMDB_BASE_URL}/search/multi"
@@ -606,6 +608,44 @@ def get_series_episodes(series_id: int) -> SeriesEpisodesResponse:
     )
     app_cache.set(key, result.model_dump(mode="json"), expire=config.discover_cache_seconds)
     return result
+
+
+ENDPOINT_ALTERNATIVE_TITLES: str = "alternative_titles"
+FIELD_ORIGIN_COUNTRY: str = "origin_country"
+FIELD_PRODUCTION_COUNTRIES: str = "production_countries"
+FIELD_COUNTRY_CODE: str = "iso_3166_1"
+FIELD_ORIGINAL_NAME: str = "original_name"
+FIELD_ALTERNATIVE_TITLE: str = "title"
+
+
+@dataclass(frozen=True)
+class ShowIdentity:
+    """What tells a show from others: its names, and the countries it is from."""
+
+    names: list[str]
+    countries: list[str]
+
+
+def get_show_identity(series_id: int) -> ShowIdentity:
+    def fetch() -> dict[str, Any]:
+        raw = _tmdb_get(
+            f"{ENDPOINT_TV}/{series_id}", {PARAM_APPEND_TO_RESPONSE: ENDPOINT_ALTERNATIVE_TITLES}
+        )
+        others = (raw.get(ENDPOINT_ALTERNATIVE_TITLES) or {}).get(FIELD_RESULTS_LIST) or []
+        names = [raw.get(FIELD_NAME), raw.get(FIELD_ORIGINAL_NAME)]
+        names += [other.get(FIELD_ALTERNATIVE_TITLE) for other in others]
+        # TMDB also calls "Love Island USA" plain "Love Island": the British one.
+        base, country = split_country(raw.get(FIELD_NAME) or "")
+        if country is not None:
+            names = [name for name in names if name and name.casefold() != base.casefold()]
+        return {
+            "names": list(dict.fromkeys(name for name in names if name)),
+            "countries": raw.get(FIELD_ORIGIN_COUNTRY)
+            or [made[FIELD_COUNTRY_CODE] for made in raw.get(FIELD_PRODUCTION_COUNTRIES) or []],
+        }
+
+    key = (CACHE_NAMESPACE_DISCOVER, "identity", series_id, config.target_language)
+    return ShowIdentity(**_cached(key, fetch))
 
 
 # Episode numbering: TMDB episode groups of type TV and the map one of them

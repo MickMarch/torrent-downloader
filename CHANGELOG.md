@@ -7,6 +7,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- `tmdb_id` and `aired` on `GET /search/torrents/pick`: a show also goes by its other names on TMDB, a release that names a country the show is not from is refused, and so is one uploaded before the episode aired (MickMarch/medialab#274).
+
+### Fixed
+
+- "Love Island US" counts as "Love Island USA" and is searched for too; plain "Love Island" does not (MickMarch/medialab#274).
+
 ## [1.36.1] - 2026-12-31
 
 ### Fixed

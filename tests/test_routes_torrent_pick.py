@@ -1,5 +1,6 @@
 """HTTP layer tests for GET /api/v1/search/torrents/pick."""
 
+from datetime import UTC, date, datetime, time, timedelta
 from typing import Any
 
 import pytest
@@ -9,6 +10,8 @@ from pytest_mock import MockerFixture
 from torrent_downloader.core.config import config
 from torrent_downloader.core.constants import PickFallback
 from torrent_downloader.core.errors import ErrorCode
+from torrent_downloader.routers import search as search_module
+from torrent_downloader.services.tmdb import ShowIdentity, TmdbUnavailableError
 
 PICK_URL = "/api/v1/search/torrents/pick"
 SEARCH_ROUTER = "torrent_downloader.routers.search"
@@ -355,3 +358,96 @@ class TestMoviePickForNobodyWatching:
         _patch_pipeline(mocker, MOCK_RESULTS)
         params = {**EPISODE_PARAMS, "exclude": [EXACT_1080["fileName"], "other"]}
         assert client.get(PICK_URL, params=params).json()["fileName"] == EXACT_720["fileName"]
+
+
+AIRED = date(2026, 9, 7)
+CZECH_PARAMS = {
+    "query": "Love Island",
+    "title": "Love Island",
+    "year": 2021,
+    "tmdb_id": 134156,
+    "season": 6,
+    "episode": 1,
+    "resolution": "1080p",
+    "min_seeders": 1,
+}
+USA_PARAMS = {**CZECH_PARAMS, "query": "Love Island USA", "title": "Love Island USA", "year": 2019}
+
+
+ODD_DATES = {None: -1, "milliseconds": 1_767_139_200_000, "text": "last week"}
+
+
+def _uploaded(name: str, day: Any) -> dict[str, Any]:
+    seconds: Any = ODD_DATES.get(day)
+    if isinstance(day, date):
+        seconds = int(datetime.combine(day, time(), UTC).timestamp())
+    return _make_torrent(name, 50, f"magnet:?xt=urn:btih:{name}") | {"pubDate": seconds}
+
+
+class TestTheRightShow:
+    @pytest.fixture(autouse=True)
+    def _identity(self, mocker: MockerFixture) -> Any:
+        return mocker.patch(
+            f"{SEARCH_ROUTER}.get_show_identity",
+            return_value=ShowIdentity(names=["Love Island"], countries=["CZ", "SK"]),
+        )
+
+    def test_a_show_of_another_country_is_refused(
+        self, client: TestClient, mocker: MockerFixture
+    ) -> None:
+        _patch_pipeline(mocker, [_uploaded("Love Island US S06E01 1080p", None)])
+        assert client.get(PICK_URL, params=CZECH_PARAMS).status_code == 404
+
+    @pytest.mark.parametrize(
+        ("day", "status"),
+        [
+            (AIRED - timedelta(days=250), 404),
+            (AIRED - timedelta(days=3), 404),
+            (AIRED - timedelta(days=2), 200),
+            (AIRED + timedelta(days=100), 200),
+            (None, 200),
+            ("milliseconds", 200),
+            ("text", 200),
+        ],
+    )
+    def test_an_upload_from_before_it_aired_is_refused(
+        self, client: TestClient, mocker: MockerFixture, day: Any, status: int
+    ) -> None:
+        _patch_pipeline(mocker, [_uploaded("Love Island S06E01 1080p", day)])
+        params = {**CZECH_PARAMS, "aired": AIRED.isoformat()}
+        assert client.get(PICK_URL, params=params).status_code == status
+
+    def test_another_name_of_the_show_will_do(
+        self, client: TestClient, mocker: MockerFixture
+    ) -> None:
+        mocker.patch(
+            f"{SEARCH_ROUTER}.get_show_identity",
+            return_value=ShowIdentity(names=["Demon Slayer"], countries=["JP"]),
+        )
+        _patch_pipeline(mocker, [_uploaded("Demon Slayer S06E01 1080p", None)])
+        params = {**CZECH_PARAMS, "title": "Demon Slayer: Kimetsu no Yaiba"}
+        assert client.get(PICK_URL, params=params).status_code == 200
+
+    def test_a_country_in_the_title_is_also_searched_short(
+        self, client: TestClient, mocker: MockerFixture
+    ) -> None:
+        mocker.patch(
+            f"{SEARCH_ROUTER}.get_show_identity",
+            return_value=ShowIdentity(names=["Love Island USA"], countries=["US"]),
+        )
+        _patch_pipeline(mocker, [_uploaded("Love Island US S06E01 1080p", None)])
+        searched = mocker.spy(search_module, "_search_grouped")
+        assert client.get(PICK_URL, params=USA_PARAMS).status_code == 200
+        assert [call.args[0] for call in searched.call_args_list] == ["Love Island USA"]
+
+        mocker.patch.object(search_module, "_search_grouped", side_effect=[{}, {}]).reset_mock()
+        assert client.get(PICK_URL, params=USA_PARAMS).status_code == 404
+        queries = [call.args[0] for call in search_module._search_grouped.call_args_list]  # type: ignore[attr-defined]
+        assert queries == ["Love Island USA", "Love Island US"]
+
+    def test_without_an_answer_from_tmdb_nothing_is_picked(
+        self, client: TestClient, mocker: MockerFixture
+    ) -> None:
+        mocker.patch(f"{SEARCH_ROUTER}.get_show_identity", side_effect=TmdbUnavailableError("down"))
+        _patch_pipeline(mocker, [_uploaded("Love Island S06E01 1080p", None)])
+        assert client.get(PICK_URL, params=CZECH_PARAMS).status_code == 503
