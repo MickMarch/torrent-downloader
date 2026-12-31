@@ -3,7 +3,7 @@
 import re
 import threading
 import time
-from collections.abc import Iterator, Sequence
+from collections.abc import Iterable, Iterator, Sequence
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import contextmanager
 from contextvars import ContextVar
@@ -23,6 +23,7 @@ from qbittorrentapi.exceptions import APIConnectionError, Forbidden403Error
 
 from torrent_downloader.core.cache import app_cache
 from torrent_downloader.core.config import config
+from torrent_downloader.core.constants import MAGNET_HASH_PATTERN
 from torrent_downloader.core.credentials import credentials
 from torrent_downloader.core.logger import app_logger
 from torrent_downloader.schemas.torrents import TorrentResult
@@ -739,6 +740,7 @@ def pick_best(
     absolute: int | None = None,
     prefer_multi_audio: bool = False,
     quality: ReleaseQuality = ReleaseQuality.HOME,
+    exclude: Iterable[str] = (),
 ) -> TorrentResult | None:
     """The automatic pick rule over grouped search results.
 
@@ -754,8 +756,16 @@ def pick_best(
     ties broken by the larger file. ``None`` when nothing qualifies.
     With ``absolute``, an episode also matches a fansub name carrying that
     absolute number; ``prefer_multi_audio`` ranks multi audio releases first
-    inside a bucket, never past the seeder floor.
+    inside a bucket, never past the seeder floor. ``exclude`` holds the
+    info-hashes and release names of copies that are never picked.
     """
+    left_out = {text.strip().casefold() for text in exclude if text.strip()}
+
+    def is_left_out(result: TorrentResult) -> bool:
+        magnet = MAGNET_HASH_PATTERN.search(result.fileUrl)
+        return result.fileName.strip().casefold() in left_out or (
+            magnet is not None and magnet[1].casefold() in left_out
+        )
 
     def targets(name: str) -> bool:
         if season is None:
@@ -780,6 +790,7 @@ def pick_best(
             for result in grouped.get(bucket, [])
             if result.nbSeeders >= min_seeders
             and targets(result.fileName)
+            and not is_left_out(result)
             and result.titleMatch is not False
             and is_pre_release(result.fileName) is wants_capture
         ]

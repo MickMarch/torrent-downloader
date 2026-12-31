@@ -1,7 +1,7 @@
 """Search router: TMDB metadata lookup and qBittorrent plugin torrent search."""
 
 from itertools import chain
-from typing import Any
+from typing import Annotated, Any
 
 import qbittorrentapi
 from fastapi import APIRouter, Query, Request
@@ -26,7 +26,7 @@ from medialab_contracts import (
 from pydantic import ValidationError
 
 from torrent_downloader.core.config import config
-from torrent_downloader.core.constants import TAG_SEARCH, PickFallback
+from torrent_downloader.core.constants import PICK_EXCLUDE_MAX, TAG_SEARCH, PickFallback
 from torrent_downloader.core.errors import AppException, ErrorCode
 from torrent_downloader.core.limiter import (
     RATE_LIMIT_DEFAULT,
@@ -275,6 +275,7 @@ def api_pick_torrent(
     title: str | None = None,
     year: int | None = None,
     fallback: bool | None = None,
+    exclude: Annotated[list[str], Query(max_length=PICK_EXCLUDE_MAX)] = [],  # noqa: B006
 ) -> TorrentResult:
     """The same search as ``/torrents`` for one episode, one season's pack
     when ``episode`` is unset, or a movie when ``media_type`` is ``movie``,
@@ -287,7 +288,8 @@ def api_pick_torrent(
     ``quality=capture`` takes only cinema recordings and screeners, which are
     refused otherwise. With ``title`` (and ``year``) a release of another title
     is refused, and so is a movie release that names no year. ``fallback``
-    overrides ``pick_resolution_fallback`` for this pick.
+    overrides ``pick_resolution_fallback`` for this pick. ``exclude`` leaves
+    out copies that failed before, each by its info-hash or its release name.
     """
     if resolution not in PICK_RESOLUTION_ORDER:
         raise AppException(
@@ -335,6 +337,7 @@ def api_pick_torrent(
         absolute=absolute,
         prefer_multi_audio=prefer_multi_audio,
         quality=quality,
+        exclude=exclude,
     )
     if picked is None:
         raise AppException(

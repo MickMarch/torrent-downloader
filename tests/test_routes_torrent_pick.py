@@ -350,3 +350,8 @@ class TestMoviePickForNobodyWatching:
     def test_says_the_resolution(self, client: TestClient, mocker: MockerFixture) -> None:
         _patch_pipeline(mocker, [MOVIE_1080])
         assert client.get(PICK_URL, params=self.PARAMS).json()["resolution"] == "1080p"
+
+    def test_leaves_out_what_failed_before(self, client: TestClient, mocker: MockerFixture) -> None:
+        _patch_pipeline(mocker, MOCK_RESULTS)
+        params = {**EPISODE_PARAMS, "exclude": [EXACT_1080["fileName"], "other"]}
+        assert client.get(PICK_URL, params=params).json()["fileName"] == EXACT_720["fileName"]
