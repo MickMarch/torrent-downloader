@@ -690,15 +690,15 @@ def get_show_origin(series_id: int) -> ShowOrigin:
         }
 
     key = (CACHE_NAMESPACE_DISCOVER, CACHE_KEY_ORIGIN, series_id, config.target_language)
-    known = _cached(key, fetch)
+    known = _cached(key, fetch, expire=config.people_cache_seconds)
     origin = ShowOrigin.model_validate(known)
     if origin.shares_name:
-        origin.country = _country_beside(known["name"], origin.countries)
+        origin.country = _country_beside(known["name"], origin.countries, _country_names())
     return origin
 
 
 def _country_names() -> dict[str, str]:
-    """TMDB's English names by code, none while it does not answer."""
+    """TMDB's English names by code, only the short ones while it does not answer."""
 
     def fetch() -> dict[str, str]:
         # The one TMDB answer that is a list.
@@ -706,17 +706,19 @@ def _country_names() -> dict[str, str]:
         return {country[FIELD_COUNTRY_CODE]: country[FIELD_ENGLISH_NAME] for country in listed}
 
     try:
-        return _cached((CACHE_NAMESPACE_DISCOVER, ENDPOINT_COUNTRIES), fetch) | SHORT_COUNTRY_NAMES
-    except TmdbUnavailableError:
+        key = (CACHE_NAMESPACE_DISCOVER, ENDPOINT_COUNTRIES)
+        return _cached(key, fetch, expire=config.people_cache_seconds) | SHORT_COUNTRY_NAMES
+    except TmdbUnavailableError as error:
+        app_logger.warning("No names of countries: %s", error)
         return SHORT_COUNTRY_NAMES
 
 
-def _country_beside(name: str, codes: list[str]) -> str | None:
-    """What to write beside ``name``: nothing for "Love Island USA" from the US."""
-    if not codes or split_country(name)[1] in codes:
+def _country_beside(name: str, codes: list[str], names: dict[str, str]) -> str | None:
+    """What to write beside ``name``: nothing for "Love Island USA" from the US,
+    nor for a country without a name."""
+    if split_country(name)[1] in codes or not all(code in names for code in codes):
         return None
-    names = _country_names()
-    return ", ".join(names.get(code, code) for code in codes)
+    return ", ".join(names[code] for code in codes) or None
 
 
 def countries_of_shared_names(shows: Iterable[dict[str, Any]]) -> dict[int, str]:
@@ -724,11 +726,15 @@ def countries_of_shared_names(shows: Iterable[dict[str, Any]]) -> dict[int, str]
     by_name: defaultdict[str, dict[int, dict[str, Any]]] = defaultdict(dict)
     for show in shows:
         by_name[shared_title_key(show.get(FIELD_NAME) or "")][show[FIELD_ID]] = show
-    shared = (
+    shared = [
         show for key, same in by_name.items() if key and len(same) > 1 for show in same.values()
-    )
+    ]
+    if not shared:
+        return {}
+    names = _country_names()
     beside = {
-        show[FIELD_ID]: _country_beside(show[FIELD_NAME], _countries_of(show)) for show in shared
+        show[FIELD_ID]: _country_beside(show[FIELD_NAME], _countries_of(show), names)
+        for show in shared
     }
     return {show_id: country for show_id, country in beside.items() if country}
 
@@ -763,12 +769,12 @@ class UnknownEpisodeGroupError(Exception):
     """A group id that is not one of the show's TV-type episode groups."""
 
 
-def _cached(key: tuple[Any, ...], fetch: Callable[[], Any]) -> Any:
+def _cached(key: tuple[Any, ...], fetch: Callable[[], Any], *, expire: int | None = None) -> Any:
     cached = app_cache.get(key)
     if cached is not None:
         return cached
     value = fetch()
-    app_cache.set(key, value, expire=config.discover_cache_seconds)
+    app_cache.set(key, value, expire=expire or config.discover_cache_seconds)
     return value
 
 

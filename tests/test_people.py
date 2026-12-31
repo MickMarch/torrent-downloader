@@ -13,7 +13,7 @@ from fastapi import status as fastapi_status
 from medialab_contracts import MediaType, ShowOrigin
 from pytest_mock import MockerFixture
 
-from torrent_downloader.services import people
+from torrent_downloader.services import people, tmdb
 from torrent_downloader.services.tmdb import TmdbNotFoundError, TmdbUnavailableError
 
 FIXTURES: dict[str, Any] = json.loads(
@@ -321,3 +321,14 @@ def test_tmdb_get_raises_not_found_on_404(mocker: MockerFixture) -> None:
     mocker.patch.object(tmdb.config, "tmdb_api_key", "k")
     with pytest.raises(TmdbNotFoundError):
         tmdb._tmdb_get("person/1", {})
+
+
+def test_credits_on_two_shows_of_one_name_have_their_country(mocker: MockerFixture) -> None:
+    def part(kind: str, tmdb_id: int, code: str) -> dict[str, Any]:
+        credit = {"id": tmdb_id, "media_type": kind, "origin_country": [code], "episode_count": 9}
+        return credit | {"name" if kind == "tv" else "title": "The Office"}
+
+    mocker.patch.object(tmdb, "_country_names", return_value={"GB": "UK", "US": "USA"})
+    cast = [part("tv", 1, "GB"), part("tv", 2, "US"), part("movie", 1, "GB")]
+    credits = people._person_credits({"cast": cast})
+    assert [credit.country for credit in credits] == ["UK", "USA", None]

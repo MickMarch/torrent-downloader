@@ -32,6 +32,7 @@ from torrent_downloader.core.constants import PICK_EXCLUDE_MAX, TAG_SEARCH, Pick
 from torrent_downloader.core.errors import AppException, ErrorCode
 from torrent_downloader.core.limiter import (
     RATE_LIMIT_DEFAULT,
+    RATE_LIMIT_ORIGIN,
     RATE_LIMIT_SEARCH,
     RATE_LIMIT_SUGGEST,
     limiter,
@@ -547,7 +548,7 @@ def api_get_series_episodes(request: Request, series_id: int) -> SeriesEpisodesR
     summary="A series' countries and original language, and whether another has its name.",
     responses=_TMDB_ERROR_RESPONSES,
 )
-@limiter.limit(RATE_LIMIT_SEARCH)
+@limiter.limit(RATE_LIMIT_ORIGIN)
 def api_get_show_origin(request: Request, series_id: int) -> ShowOrigin:
     try:
         return get_show_origin(series_id)

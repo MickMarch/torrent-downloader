@@ -379,7 +379,7 @@ def _show(show_id: int, name: str, *codes: str) -> dict[str, object]:
         ("Love Island", ["GB"], ["Love Island USA"], "UK"),
         ("Love Island", ["CZ", "SK"], ["Love Island"], "Czech Republic, Slovakia"),
         ("Love Island USA", ["US"], ["Love Island"], None),
-        ("Love Island", ["XX"], ["Love Island"], "XX"),
+        ("Love Island", ["GB", "XX"], ["Love Island"], None),
         ("Love Island", [], ["Love Island"], None),
         ("Botched", ["US"], [], None),
     ],
@@ -415,14 +415,14 @@ def test_only_shows_of_one_list_that_share_a_name_get_a_country(mocker: MockerFi
 
 
 @pytest.mark.usefixtures("cache", "tmdb_config")
-def test_without_the_names_of_the_countries_their_codes_are_used(mocker: MockerFixture) -> None:
-    mocker.patch.object(tmdb, "_tmdb_get", side_effect=TmdbUnavailableError("down"))
-    listed = [
-        _show(1, "The Office", "GB"),
-        _show(2, "The Office", "US"),
-        _show(3, "The Office", "CZ"),
-    ]
-    assert tmdb.countries_of_shared_names(listed) == {1: "UK", 2: "USA", 3: "CZ"}
+def test_without_the_names_of_the_countries_only_the_short_ones_are_used(
+    mocker: MockerFixture,
+) -> None:
+    get = mocker.patch.object(tmdb, "_tmdb_get", side_effect=TmdbUnavailableError("down"))
+    codes = ("GB", "US", "CZ")
+    listed = [_show(n, "The Office", code) for n, code in enumerate(codes, 1)]
+    assert tmdb.countries_of_shared_names(listed) == {1: "UK", 2: "USA"}
+    assert get.call_count == 1
 
 
 @pytest.mark.usefixtures("cache", "tmdb_config")
