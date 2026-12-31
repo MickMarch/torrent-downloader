@@ -19,6 +19,7 @@ from torrent_downloader.services.tmdb import (
     TmdbUnavailableError,
     get_series_episodes,
     get_show_identity,
+    get_show_origin,
 )
 
 SERIES_ID = 1396
@@ -329,3 +330,30 @@ def test_a_country_title_never_goes_by_its_bare_name(mocker: MockerFixture) -> N
     }
     _mock_get(mocker, payload)
     assert get_show_identity(90521).names == ["Love Island USA"]
+
+
+@pytest.mark.usefixtures("cache", "tmdb_config")
+@pytest.mark.parametrize(
+    ("name", "others", "is_shared"),
+    [
+        ("Love Island", [(2, "Love Island"), (3, "Love Island USA")], True),
+        ("Love Island USA", [(2, "Love Island")], True),
+        ("Love Island", [(3, "Love Island Australia")], True),
+        ("Love Island", [(1, "Love Island"), (4, "Love Island: Aftersun")], False),
+        ("Botched", [], False),
+    ],
+)
+def test_show_origin_tells_whether_the_name_is_shared(
+    mocker: MockerFixture, name: str, others: list[tuple[int, str]], is_shared: bool
+) -> None:
+    def answer(path: str, params: dict[str, str]) -> dict[str, object]:
+        if path == "search/tv":
+            return {"results": [{"id": n, "name": other} for n, other in others]}
+        return {"name": name, "origin_country": ["CZ"], "original_language": "cs"}
+
+    get = mocker.patch.object(tmdb, "_tmdb_get", side_effect=answer)
+    origin = get_show_origin(1)
+    assert (origin.countries, origin.original_language) == (["CZ"], "cs")
+    assert origin.shares_name is is_shared
+    assert get_show_origin(1) == origin
+    assert get.call_count == 2

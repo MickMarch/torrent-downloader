@@ -66,6 +66,7 @@ All paths under `/api/v1`. Every endpoint except `/health` requires
 | `GET` | `/search/tmdb?query=` | TMDB multi-search (movies + shows). |
 | `GET` | `/search/tmdb/movie/{tmdb_id}` | TMDB movie detail. |
 | `GET` | `/search/tmdb/show/{tmdb_id}` | TMDB show detail, including the season list. |
+| `GET` | `/search/tmdb/show/{tmdb_id}/origin` | The show's countries and original language, and whether another show has the same name apart from a country at its end (`ShowOrigin`). Cached for `DISCOVER_CACHE_SECONDS`. |
 | `GET` | `/search/tmdb/show/{tmdb_id}/episode-groups` | The show's TMDB episode groups of type TV (`EpisodeGroupsResponse`) and `auto_group_id`, the one auto numbering resolves to (null is TMDB numbering). Cached for `DISCOVER_CACHE_SECONDS`. |
 | `GET` | `/search/tmdb/show/{tmdb_id}/numbering?group=auto` | The show's `ShowNumbering`: each TMDB episode with its release season, release episode and absolute number. `group` is `auto` (the first TV group that holds every aired regular episode once, in at least two release seasons, and differs from TMDB's split), `tmdb` (identity) or a group id (identity when it does not qualify; an id that is not one of the show's TV groups is `422 INVALID_INPUT`). Unaired episodes past the group continue its last release season. |
 | `GET` | `/search/tmdb/show/{tmdb_id}/episodes` | Every season and episode of a show (specials excluded) as `SeriesEpisodesResponse`, with the next episode to air and the show status. Cached for `DISCOVER_CACHE_SECONDS`. `503 TMDB_UNAVAILABLE` if TMDB is unconfigured or failing. |

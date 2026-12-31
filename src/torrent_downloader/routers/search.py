@@ -17,6 +17,7 @@ from medialab_contracts import (
     ReleaseQuality,
     SeriesEpisodesResponse,
     ShowNumbering,
+    ShowOrigin,
     SuggestionsResponse,
     SuggestKind,
     TitleDetail,
@@ -85,6 +86,7 @@ from torrent_downloader.services.tmdb import (
     get_series_episodes,
     get_show_identity,
     get_show_numbering,
+    get_show_origin,
     get_tv_details,
     get_videos,
     search_tmdb_multi,
@@ -527,6 +529,21 @@ def api_get_series_episodes(request: Request, series_id: int) -> SeriesEpisodesR
     """Seasons and episodes (specials excluded), the next episode to air and the show status."""
     try:
         return get_series_episodes(series_id)
+    except TmdbUnavailableError as error:
+        raise _tmdb_unavailable(error) from error
+
+
+@router.get(
+    "/tmdb/show/{series_id}/origin",
+    response_model=ShowOrigin,
+    status_code=fastapi_status.HTTP_200_OK,
+    summary="A series' countries and original language, and whether another has its name.",
+    responses=_TMDB_ERROR_RESPONSES,
+)
+@limiter.limit(RATE_LIMIT_SEARCH)
+def api_get_show_origin(request: Request, series_id: int) -> ShowOrigin:
+    try:
+        return get_show_origin(series_id)
     except TmdbUnavailableError as error:
         raise _tmdb_unavailable(error) from error
 
