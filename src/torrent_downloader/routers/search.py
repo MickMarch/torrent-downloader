@@ -75,9 +75,11 @@ from torrent_downloader.services.tmdb import (
     NUMBERING_AUTO,
     TMDB_FIRST_PAGE,
     TMDB_MAX_PAGE,
+    TMDB_TYPE_BY_MEDIA_TYPE,
     TmdbNotFoundError,
     TmdbUnavailableError,
     UnknownEpisodeGroupError,
+    countries_of_shared_names,
     extract_media_type,
     extract_title,
     extract_year,
@@ -154,6 +156,10 @@ def api_search_tmdb(request: Request, query: str) -> TmdbSearchResponse:
         raw_results: list[dict[str, Any]] = search_tmdb_multi(query)
     except TmdbUnavailableError as error:
         raise _tmdb_unavailable(error) from error
+    tmdb_show = TMDB_TYPE_BY_MEDIA_TYPE[MediaType.SHOW]
+    countries = countries_of_shared_names(
+        item for item in raw_results if extract_media_type(item) == tmdb_show
+    )
     formatted_results: list[TmdbSearchResult] = [
         TmdbSearchResult(
             tmdb_id=item["id"],
@@ -163,6 +169,7 @@ def api_search_tmdb(request: Request, query: str) -> TmdbSearchResponse:
             overview=item.get("overview", ""),
             vote_average=item.get("vote_average", 0.0),
             poster_path=item.get("poster_path"),
+            country=countries.get(item["id"]) if extract_media_type(item) == tmdb_show else None,
         )
         for item in raw_results
     ]

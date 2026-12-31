@@ -1,6 +1,7 @@
 """TMDB API client functions: multi-search, details, discover lists, episodes, videos."""
 
-from collections.abc import Callable, Iterator
+from collections import defaultdict
+from collections.abc import Callable, Iterable, Iterator
 from dataclasses import dataclass
 from datetime import UTC, date, datetime
 from itertools import chain, zip_longest
@@ -40,7 +41,11 @@ from torrent_downloader.services.numbering import (
     parse_group_seasons,
     select_auto,
 )
-from torrent_downloader.services.title_match import is_same_title, split_country
+from torrent_downloader.services.title_match import (
+    is_same_title,
+    shared_title_key,
+    split_country,
+)
 
 TMDB_BASE_URL: str = "https://api.themoviedb.org/3"
 TMDB_SEARCH_URL: str = f"{TMDB_BASE_URL}/search/multi"
@@ -264,6 +269,16 @@ def _to_discover_item(raw: dict[str, Any], media_type: MediaType) -> DiscoverIte
     )
 
 
+def _to_discover_items(raws: Iterable[dict[str, Any]], media_type: MediaType) -> list[DiscoverItem]:
+    listed = list(raws)
+    items = [_to_discover_item(raw, media_type) for raw in listed]
+    if media_type is MediaType.SHOW:
+        countries = countries_of_shared_names(listed)
+        for item in items:
+            item.country = countries.get(item.tmdb_id)
+    return items
+
+
 def _out_at_home_params(media_type: MediaType, today: str) -> dict[str, Any]:
     params: dict[str, Any] = {RELEASED_DATE_PARAM_BY_MEDIA_TYPE[media_type]: today}
     if media_type is MediaType.MOVIE:
@@ -317,7 +332,7 @@ def get_discover(
     if today is not None and not use_discover:
         results = [raw for raw in results if _is_released(raw, media_type, today)]
     result = DiscoverResponse(
-        items=[_to_discover_item(raw, media_type) for raw in results],
+        items=_to_discover_items(results, media_type),
         page=data.get("page", page),
         total_pages=min(data.get("total_pages", page), TMDB_MAX_PAGE),
         cached_at=datetime.now(UTC),
@@ -367,7 +382,7 @@ def get_discover_list(
         if raw is not None:
             by_id.setdefault(raw["id"], raw)
     result = DiscoverResponse(
-        items=[_to_discover_item(raw, media_type) for raw in by_id.values()],
+        items=_to_discover_items(by_id.values(), media_type),
         page=page,
         total_pages=min(max(data.get("total_pages", page) for data in pages), TMDB_MAX_PAGE),
         cached_at=datetime.now(UTC),
@@ -455,16 +470,16 @@ def get_recommendations(
     data: dict[str, Any] = _tmdb_get(
         f"{tmdb_type}/{tmdb_id}/{ENDPOINT_RECOMMENDATIONS}", {"page": TMDB_FIRST_PAGE}
     )
-    items: list[DiscoverItem] = []
+    kept: list[dict[str, Any]] = []
     for raw in data.get("results", []):
-        if limit is not None and len(items) >= limit:
+        if limit is not None and len(kept) >= limit:
             break
         if today is not None and not _is_released(raw, media_type, today):
             continue
-        items.append(_to_discover_item(raw, media_type))
+        kept.append(raw)
 
     result = DiscoverResponse(
-        items=items,
+        items=_to_discover_items(kept, media_type),
         page=TMDB_FIRST_PAGE,
         total_pages=TMDB_FIRST_PAGE,
         cached_at=datetime.now(UTC),
@@ -619,6 +634,11 @@ FIELD_ORIGINAL_NAME: str = "original_name"
 FIELD_ALTERNATIVE_TITLE: str = "title"
 FIELD_ORIGINAL_LANGUAGE: str = "original_language"
 ENDPOINT_SEARCH_TV: str = "search/tv"
+ENDPOINT_COUNTRIES: str = "configuration/countries"
+FIELD_ENGLISH_NAME: str = "english_name"
+SHORT_COUNTRY_NAMES: dict[str, str] = {"US": "USA", "GB": "UK"}
+# Renamed when a stored origin lacks something new, so none is served without it.
+CACHE_KEY_ORIGIN: str = "origin-with-name"
 PARAM_QUERY: str = "query"
 
 
@@ -662,14 +682,55 @@ def get_show_origin(series_id: int) -> ShowOrigin:
         raw = _tmdb_get(f"{ENDPOINT_TV}/{series_id}", {})
         name = raw.get(FIELD_NAME) or ""
         return {
+            "name": name,
             "tmdb_id": series_id,
             "countries": _countries_of(raw),
             "original_language": raw.get(FIELD_ORIGINAL_LANGUAGE) or "",
             "shares_name": bool(name) and _is_name_shared(series_id, name),
         }
 
-    key = (CACHE_NAMESPACE_DISCOVER, "origin", series_id, config.target_language)
-    return ShowOrigin(**_cached(key, fetch))
+    key = (CACHE_NAMESPACE_DISCOVER, CACHE_KEY_ORIGIN, series_id, config.target_language)
+    known = _cached(key, fetch)
+    origin = ShowOrigin.model_validate(known)
+    if origin.shares_name:
+        origin.country = _country_beside(known["name"], origin.countries)
+    return origin
+
+
+def _country_names() -> dict[str, str]:
+    """TMDB's English names by code, none while it does not answer."""
+
+    def fetch() -> dict[str, str]:
+        # The one TMDB answer that is a list.
+        listed: Any = _tmdb_get(ENDPOINT_COUNTRIES, {})
+        return {country[FIELD_COUNTRY_CODE]: country[FIELD_ENGLISH_NAME] for country in listed}
+
+    try:
+        return _cached((CACHE_NAMESPACE_DISCOVER, ENDPOINT_COUNTRIES), fetch) | SHORT_COUNTRY_NAMES
+    except TmdbUnavailableError:
+        return SHORT_COUNTRY_NAMES
+
+
+def _country_beside(name: str, codes: list[str]) -> str | None:
+    """What to write beside ``name``: nothing for "Love Island USA" from the US."""
+    if not codes or split_country(name)[1] in codes:
+        return None
+    names = _country_names()
+    return ", ".join(names.get(code, code) for code in codes)
+
+
+def countries_of_shared_names(shows: Iterable[dict[str, Any]]) -> dict[int, str]:
+    """The country by id, of the shows in one list that share a name."""
+    by_name: defaultdict[str, dict[int, dict[str, Any]]] = defaultdict(dict)
+    for show in shows:
+        by_name[shared_title_key(show.get(FIELD_NAME) or "")][show[FIELD_ID]] = show
+    shared = (
+        show for key, same in by_name.items() if key and len(same) > 1 for show in same.values()
+    )
+    beside = {
+        show[FIELD_ID]: _country_beside(show[FIELD_NAME], _countries_of(show)) for show in shared
+    }
+    return {show_id: country for show_id, country in beside.items() if country}
 
 
 def _is_name_shared(series_id: int, name: str) -> bool:

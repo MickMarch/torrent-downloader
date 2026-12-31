@@ -10,7 +10,7 @@ import diskcache
 import pytest
 import requests
 from fastapi.testclient import TestClient
-from medialab_contracts import SeriesEpisodesResponse
+from medialab_contracts import MediaType, SeriesEpisodesResponse
 from pytest_mock import MockerFixture
 
 from torrent_downloader.services import tmdb
@@ -351,9 +351,99 @@ def test_show_origin_tells_whether_the_name_is_shared(
             return {"results": [{"id": n, "name": other} for n, other in others]}
         return {"name": name, "origin_country": ["CZ"], "original_language": "cs"}
 
+    mocker.patch.object(tmdb, "_country_names", return_value={})
     get = mocker.patch.object(tmdb, "_tmdb_get", side_effect=answer)
     origin = get_show_origin(1)
     assert (origin.countries, origin.original_language) == (["CZ"], "cs")
     assert origin.shares_name is is_shared
     assert get_show_origin(1) == origin
     assert get.call_count == 2
+
+
+COUNTRIES = [
+    {"iso_3166_1": "US", "english_name": "United States of America"},
+    {"iso_3166_1": "GB", "english_name": "United Kingdom"},
+    {"iso_3166_1": "CZ", "english_name": "Czech Republic"},
+    {"iso_3166_1": "SK", "english_name": "Slovakia"},
+]
+
+
+def _show(show_id: int, name: str, *codes: str) -> dict[str, object]:
+    return {"id": show_id, "name": name, "origin_country": list(codes)}
+
+
+@pytest.mark.usefixtures("cache", "tmdb_config")
+@pytest.mark.parametrize(
+    ("name", "codes", "others", "country"),
+    [
+        ("Love Island", ["GB"], ["Love Island USA"], "UK"),
+        ("Love Island", ["CZ", "SK"], ["Love Island"], "Czech Republic, Slovakia"),
+        ("Love Island USA", ["US"], ["Love Island"], None),
+        ("Love Island", ["XX"], ["Love Island"], "XX"),
+        ("Love Island", [], ["Love Island"], None),
+        ("Botched", ["US"], [], None),
+    ],
+)
+def test_show_origin_names_the_country_beside_a_shared_name(
+    mocker: MockerFixture, name: str, codes: list[str], others: list[str], country: str | None
+) -> None:
+    def answer(path: str, params: dict[str, str]) -> object:
+        if path == "configuration/countries":
+            return COUNTRIES
+        if path == "search/tv":
+            return {"results": [{"id": n, "name": other} for n, other in enumerate(others, 2)]}
+        return {"name": name, "origin_country": codes}
+
+    mocker.patch.object(tmdb, "_tmdb_get", side_effect=answer)
+    assert get_show_origin(1).country == country
+    assert get_show_origin(1).country == country
+
+
+@pytest.mark.usefixtures("cache", "tmdb_config")
+def test_only_shows_of_one_list_that_share_a_name_get_a_country(mocker: MockerFixture) -> None:
+    mocker.patch.object(tmdb, "_tmdb_get", return_value=COUNTRIES)
+    listed = [
+        _show(1, "Love Island", "GB"),
+        _show(2, "Love Island USA", "US"),
+        _show(3, "Love Island", "CZ"),
+        _show(4, "Botched", "US"),
+        _show(4, "Botched", "US"),
+        {"id": 5, "name": None},
+        {"id": 6, "name": ""},
+    ]
+    assert tmdb.countries_of_shared_names(listed) == {1: "UK", 3: "Czech Republic"}
+
+
+@pytest.mark.usefixtures("cache", "tmdb_config")
+def test_without_the_names_of_the_countries_their_codes_are_used(mocker: MockerFixture) -> None:
+    mocker.patch.object(tmdb, "_tmdb_get", side_effect=TmdbUnavailableError("down"))
+    listed = [
+        _show(1, "The Office", "GB"),
+        _show(2, "The Office", "US"),
+        _show(3, "The Office", "CZ"),
+    ]
+    assert tmdb.countries_of_shared_names(listed) == {1: "UK", 2: "USA", 3: "CZ"}
+
+
+@pytest.mark.usefixtures("cache", "tmdb_config")
+def test_names_of_countries_are_only_asked_for_when_a_name_is_shared(
+    mocker: MockerFixture,
+) -> None:
+    get = mocker.patch.object(tmdb, "_tmdb_get")
+    assert tmdb.countries_of_shared_names([_show(1, "Botched", "US")]) == {}
+    get.assert_not_called()
+
+
+@pytest.mark.usefixtures("cache", "tmdb_config")
+def test_a_discover_list_names_the_countries(mocker: MockerFixture) -> None:
+    def answer(path: str, params: dict[str, object]) -> object:
+        if path == "configuration/countries":
+            return COUNTRIES
+        return {"results": [_show(1, "The Office", "GB"), _show(2, "The Office", "US")]}
+
+    mocker.patch.object(tmdb, "_tmdb_get", side_effect=answer)
+    trending = tmdb.get_discover(MediaType.SHOW).items
+    recommended = tmdb.get_recommendations(MediaType.SHOW, 9).items
+    assert [item.country for item in trending] == ["UK", "USA"]
+    assert [item.country for item in recommended] == ["UK", "USA"]
+    assert [item.country for item in tmdb.get_discover(MediaType.MOVIE).items] == [None, None]

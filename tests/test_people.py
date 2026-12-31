@@ -10,7 +10,7 @@ from typing import Any
 
 import pytest
 from fastapi import status as fastapi_status
-from medialab_contracts import MediaType
+from medialab_contracts import MediaType, ShowOrigin
 from pytest_mock import MockerFixture
 
 from torrent_downloader.services import people
@@ -33,6 +33,12 @@ def empty_cache(mocker: MockerFixture) -> dict[Any, Any]:
         people.app_cache, "set", side_effect=lambda key, value, expire: store.update({key: value})
     )
     return store
+
+
+@pytest.fixture(autouse=True)
+def origin(mocker: MockerFixture) -> Any:
+    known = ShowOrigin(tmdb_id=TED_LASSO_ID)
+    return mocker.patch.object(people, "get_show_origin", return_value=known)
 
 
 def _tmdb(mocker: MockerFixture, payload: dict[str, Any]) -> Any:
@@ -70,6 +76,32 @@ class TestMovie:
         cast = people.get_title_detail(MediaType.MOVIE, DUNE_ID).cast
         assert [member.order for member in cast] == sorted(member.order for member in cast)
         assert cast[0].character
+
+
+class TestCountry:
+    @pytest.mark.parametrize("country", ["USA", None])
+    def test_a_show_has_what_its_origin_says(
+        self, mocker: MockerFixture, origin: Any, country: str | None
+    ) -> None:
+        get = _tmdb(mocker, FIXTURES["tv"])
+        origin.return_value = ShowOrigin(tmdb_id=TED_LASSO_ID, country=country)
+        assert people.get_title_detail(MediaType.SHOW, TED_LASSO_ID).country == country
+        # Asked every time, so that it is not kept from when TMDB did not answer.
+        people.get_title_detail(MediaType.SHOW, TED_LASSO_ID)
+        assert (get.call_count, origin.call_count) == (1, 2)
+
+    def test_the_title_is_shown_without_it_when_tmdb_does_not_answer(
+        self, mocker: MockerFixture, origin: Any
+    ) -> None:
+        _tmdb(mocker, FIXTURES["tv"])
+        origin.side_effect = TmdbUnavailableError("down")
+        title = people.get_title_detail(MediaType.SHOW, TED_LASSO_ID)
+        assert (title.title, title.country) == ("Ted Lasso", None)
+
+    def test_a_movie_is_not_asked_about(self, mocker: MockerFixture, origin: Any) -> None:
+        _tmdb(mocker, FIXTURES["movie"])
+        assert people.get_title_detail(MediaType.MOVIE, DUNE_ID).country is None
+        origin.assert_not_called()
 
 
 class TestShow:
