@@ -21,6 +21,7 @@ from torrent_downloader.services.qbittorrent import (
     get_active_transfers,
     get_torrent_client,
     has_transfer,
+    is_connected,
     is_vpn_bound,
     remove_transfer,
     resume_transfer,
@@ -224,7 +225,12 @@ def api_get_transfers(request: Request) -> TransferInfoResponse:
             detail="qBittorrent client unavailable.",
         )
 
-    return TransferInfoResponse(status="success", message="", data=get_active_transfers(client))
+    return TransferInfoResponse(
+        status="success",
+        message="",
+        data=get_active_transfers(client),
+        is_connected=is_connected(client),
+    )
 
 
 @router.post(

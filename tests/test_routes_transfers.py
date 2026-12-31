@@ -480,3 +480,47 @@ class TestStagingSavePath:
             _resolve_save_path(MediaType.MOVIE)
         assert excinfo.value.code == ErrorCode.INTERNAL_ERROR
         assert "MEDIA_MOUNT_PATH" in excinfo.value.detail
+
+
+@pytest.mark.parametrize(
+    ("raw", "told"),
+    [
+        # Without its list of files: nobody was ever seen.
+        (
+            {"num_complete": 0, "num_seeds": 0, "last_activity": 400, "added_on": 400},
+            (0, 0.0, 600),
+        ),
+        # The trackers did not say, but somebody is connected.
+        ({"num_complete": -1, "num_seeds": 2, "last_activity": 900, "added_on": 1}, (2, 0.0, 100)),
+        ({"num_complete": -1, "num_seeds": 0, "last_activity": -1, "added_on": 700}, (0, 0.0, 300)),
+        ({}, (0, 0.0, None)),
+    ],
+)
+def test_transfers_say_who_shares_them(client, mocker, raw, told) -> None:
+    mocker.patch("torrent_downloader.services.qbittorrent.time.time", return_value=1000)
+    qb = mocker.MagicMock()
+    qb.torrents_info.return_value = [{"hash": "abc", "availability": 0.0} | raw]
+    mocker.patch("torrent_downloader.routers.transfers.get_torrent_client", return_value=qb)
+    [transfer] = client.get("/api/v1/transfers").json()["data"]
+    assert (transfer["seeders"], transfer["availability"], transfer["idle_seconds"]) == told
+
+
+@pytest.mark.parametrize(
+    ("status", "nodes", "looks_for_nodes", "expected"),
+    [
+        ("connected", 300, True, True),
+        ("firewalled", 300, True, True),
+        ("firewalled", 0, True, False),
+        ("firewalled", 0, False, True),
+        ("disconnected", 300, True, False),
+    ],
+)
+def test_transfers_say_if_there_is_a_connection(
+    client, mocker, status, nodes, looks_for_nodes, expected
+) -> None:
+    qb = mocker.MagicMock()
+    qb.torrents_info.return_value = []
+    qb.transfer_info.return_value = {"connection_status": status, "dht_nodes": nodes}
+    qb.app_preferences.return_value = {"dht": looks_for_nodes}
+    mocker.patch("torrent_downloader.routers.transfers.get_torrent_client", return_value=qb)
+    assert client.get("/api/v1/transfers").json()["is_connected"] is expected

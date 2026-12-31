@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- `GET /transfers` says how many share each torrent, how much of it is there between them, how long ago data came, and whether qBittorrent is connected (MickMarch/medialab#280).
+
 ## [1.40.0] - 2026-12-31
 
 ### Added
