@@ -15,6 +15,8 @@ class TmdbSearchResult(BaseModel):
     overview: str
     vote_average: float
     poster_path: str | None
+    country: str | None = None
+    """Set for a show that shares its name with another result."""
 
 
 class TmdbSearchResponse(BaseModel):

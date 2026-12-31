@@ -32,11 +32,14 @@ from torrent_downloader.services.people import (
 from torrent_downloader.services.tmdb import (
     DATE_FIELD_BY_MEDIA_TYPE,
     TITLE_FIELD_BY_MEDIA_TYPE,
+    TMDB_TYPE_BY_MEDIA_TYPE,
     YEAR_LENGTH,
     _tmdb_get,
+    countries_of_shared_names,
 )
 
-CACHE_NAMESPACE_SUGGEST: str = "tmdb_suggest"
+# Renamed when a stored list lacks something new, so none is served without it.
+CACHE_NAMESPACE_SUGGEST: str = "tmdb_suggest_country"
 _ENDPOINT_BY_KIND: dict[SuggestKind, str] = {
     SuggestKind.TITLES: "search/multi",
     SuggestKind.MOVIES: "search/movie",
@@ -48,6 +51,7 @@ _MEDIA_TYPE_BY_KIND: dict[SuggestKind, MediaType] = {
     SuggestKind.MOVIES: MediaType.MOVIE,
     SuggestKind.SHOWS: MediaType.SHOW,
 }
+_TMDB_SHOW: str = TMDB_TYPE_BY_MEDIA_TYPE[MediaType.SHOW]
 _ARTICLES: tuple[str, ...] = ("the ", "a ", "an ")
 
 
@@ -91,12 +95,22 @@ def suggest(query: str, kind: SuggestKind) -> SuggestionsResponse:
     if cached is not None:
         return SuggestionsResponse.model_validate(cached)
     raw = _tmdb_get(_ENDPOINT_BY_KIND[kind], {PARAM_QUERY: text})
+    hits = raw.get(FIELD_RESULTS, [])
     found = [
         (suggestion, float(hit.get(FIELD_POPULARITY) or 0))
-        for hit in raw.get(FIELD_RESULTS, [])
+        for hit in hits
         if (suggestion := _suggestion(hit, kind)) is not None
     ]
     found.sort(key=lambda item: (not _begins_with(item[0].name, text), -item[1]))
-    result = SuggestionsResponse(suggestions=[item[0] for item in found[:SUGGESTIONS_MAX]])
+    best = [suggestion for suggestion, _ in found[:SUGGESTIONS_MAX]]
+    shows = {item.tmdb_id: item for item in best if item.media_type is MediaType.SHOW}
+    of_shows = [
+        hit
+        for hit in hits
+        if hit[FIELD_ID] in shows and hit.get(FIELD_MEDIA_TYPE, _TMDB_SHOW) == _TMDB_SHOW
+    ]
+    for show_id, country in countries_of_shared_names(of_shows).items():
+        shows[show_id].country = country
+    result = SuggestionsResponse(suggestions=best)
     app_cache.set(key, result.model_dump(mode="json"), expire=config.cache_expiration_seconds)
     return result

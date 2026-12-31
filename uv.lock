@@ -438,8 +438,8 @@ wheels = [
 
 [[package]]
 name = "medialab-contracts"
-version = "2.19.0"
-source = { git = "https://github.com/MickMarch/medialab-contracts?tag=v2.19.0#00b51be6a9ab96883b631d5d4f25883b60405834" }
+version = "2.20.0"
+source = { git = "https://github.com/MickMarch/medialab-contracts?tag=v2.20.0#e94f7e44176e35628611c6407da2c3f25da67cbc" }
 dependencies = [
     { name = "pydantic" },
 ]
@@ -817,7 +817,7 @@ requires-dist = [
     { name = "diskcache", specifier = ">=5.6.3" },
     { name = "fastapi", specifier = ">=0.136.1" },
     { name = "idna", specifier = ">=3.15" },
-    { name = "medialab-contracts", git = "https://github.com/MickMarch/medialab-contracts?tag=v2.19.0" },
+    { name = "medialab-contracts", git = "https://github.com/MickMarch/medialab-contracts?tag=v2.20.0" },
     { name = "parse-torrent-title", specifier = ">=2.8.2" },
     { name = "pydantic-settings", specifier = ">=2.14.2" },
     { name = "qbittorrent-api", specifier = ">=2026.5.1" },

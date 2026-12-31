@@ -22,6 +22,7 @@ from medialab_contracts import (
 
 from torrent_downloader.core.cache import app_cache
 from torrent_downloader.core.config import config
+from torrent_downloader.core.logger import app_logger
 from torrent_downloader.services.tmdb import (
     APPEND_SEPARATOR,
     DATE_FIELD_BY_MEDIA_TYPE,
@@ -29,14 +30,17 @@ from torrent_downloader.services.tmdb import (
     TITLE_FIELD_BY_MEDIA_TYPE,
     TMDB_TYPE_BY_MEDIA_TYPE,
     YEAR_LENGTH,
+    TmdbUnavailableError,
     _tmdb_get,
+    countries_of_shared_names,
+    get_show_origin,
 )
 
 CACHE_NAMESPACE_PEOPLE: str = "tmdb_people"
 # Renamed when a stored title lacks something new, so none is served without it.
 CACHE_KIND_TITLE: str = "title-with-imdb"
-# Versioned so person entries cached before the guest flag existed are not reused.
-CACHE_KIND_PERSON: str = "person_v2"
+# Versioned so person entries cached before the country existed are not reused.
+CACHE_KIND_PERSON: str = "person_v3"
 CACHE_KIND_SEARCH: str = "search"
 
 ENDPOINT_PERSON: str = "person"
@@ -298,7 +302,18 @@ def _to_title(raw: dict[str, Any], media_type: MediaType) -> TitleDetail:
 
 
 def get_title_detail(media_type: MediaType, tmdb_id: int) -> TitleDetail:
-    """A title with its full credits: one TMDB call, cached ``people_cache_seconds``."""
+    """A title with its full credits, and the country of a show that shares its name."""
+    detail = _credited_title(media_type, tmdb_id)
+    if media_type is MediaType.SHOW:
+        try:
+            detail.country = get_show_origin(tmdb_id).country
+        except TmdbUnavailableError as error:
+            app_logger.warning("No origin for show %s: %s", tmdb_id, error)
+    return detail
+
+
+def _credited_title(media_type: MediaType, tmdb_id: int) -> TitleDetail:
+    """One TMDB call, cached ``people_cache_seconds``."""
     key = (
         CACHE_NAMESPACE_PEOPLE,
         CACHE_KIND_TITLE,
@@ -338,6 +353,7 @@ def _person_credits(combined: dict[str, Any]) -> list[PersonCredit]:
     parts: dict[tuple[MediaType, int], list[str]] = {}
     substantial: set[tuple[MediaType, int]] = set()
     guest_episodes: dict[tuple[MediaType, int], int] = {}
+    shows: list[dict[str, Any]] = []
     for section, role_field in ((FIELD_CAST, FIELD_CHARACTER), (FIELD_CREW, FIELD_JOB)):
         for entry in combined.get(section, []):
             media_type = MEDIA_TYPE_BY_TMDB_TYPE.get(entry.get(FIELD_MEDIA_TYPE) or "")
@@ -356,6 +372,8 @@ def _person_credits(combined: dict[str, Any]) -> list[PersonCredit]:
                     popularity=entry.get(FIELD_POPULARITY) or 0.0,
                 )
                 parts[key] = []
+                if media_type is MediaType.SHOW:
+                    shows.append(entry)
             episodes = _guest_episodes(entry, media_type, section)
             if episodes is None:
                 substantial.add(key)
@@ -364,6 +382,8 @@ def _person_credits(combined: dict[str, Any]) -> list[PersonCredit]:
             role: str = entry.get(role_field) or ""
             if role and role not in parts[key]:
                 parts[key].append(role)
+    for show_id, country in countries_of_shared_names(shows).items():
+        merged[MediaType.SHOW, show_id].country = country
     for key, credit in merged.items():
         credit.roles = CREDIT_ROLE_JOIN.join(parts[key])
         credit.guest = key not in substantial and guest_episodes.get(key, 0) <= GUEST_EPISODE_MAX

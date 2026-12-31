@@ -5,6 +5,8 @@ from typing import Any
 from fastapi.testclient import TestClient
 from pytest_mock import MockerFixture
 
+from torrent_downloader.services import tmdb
+
 SEARCH_URL = "/api/v1/search/tmdb"
 
 MOCK_TMDB_RESULTS: list[dict[str, Any]] = [
@@ -103,3 +105,16 @@ class TestSearchTmdbRoute:
     def test_requires_query_param(self, client: TestClient) -> None:
         response = client.get(SEARCH_URL)
         assert response.status_code == 422
+
+    def test_shows_that_share_a_name_have_their_country(
+        self, client: TestClient, mocker: MockerFixture
+    ) -> None:
+        def hit(kind: str, tmdb_id: int, country: str) -> dict[str, Any]:
+            shown = {"id": tmdb_id, "media_type": kind, "origin_country": [country]}
+            return shown | {"name" if kind == "tv" else "title": "The Office"}
+
+        found = [hit("tv", 1, "GB"), hit("tv", 2, "US"), hit("movie", 1, "GB")]
+        mocker.patch("torrent_downloader.routers.search.search_tmdb_multi", return_value=found)
+        mocker.patch.object(tmdb, "_country_names", return_value={"GB": "UK", "US": "USA"})
+        body = client.get(SEARCH_URL, params={"query": "the office"}).json()
+        assert [result["country"] for result in body["data"]] == ["UK", "USA", None]

@@ -114,3 +114,16 @@ def test_typing_does_not_use_up_the_limit_of_searching(client: Any, mocker: Mock
     searches_allowed = 20
     for _ in range(searches_allowed + 5):
         assert client.get(URL, params={"query": "arm"}).status_code == fastapi_status.HTTP_200_OK
+
+
+def test_shows_that_share_a_name_have_their_country(mocker: MockerFixture) -> None:
+    named = mocker.patch.object(service, "countries_of_shared_names", return_value={1: "UK"})
+    shows = [_hit(1, "Love Island", "tv"), _hit(2, "Love Island USA", "tv")]
+    _tmdb(mocker, *shows, _hit(1, "Love Island"))
+    found = service.suggest("love island", SuggestKind.TITLES).suggestions
+    assert named.call_args.args[0] == shows
+    assert {(s.media_type, s.tmdb_id): s.country for s in found} == {
+        (MediaType.SHOW, 1): "UK",
+        (MediaType.SHOW, 2): None,
+        (MediaType.MOVIE, 1): None,
+    }
