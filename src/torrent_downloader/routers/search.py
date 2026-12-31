@@ -94,6 +94,7 @@ router = APIRouter(prefix="/search", tags=[TAG_SEARCH])
 
 # A pick's seeder floor; 0 means the pipeline's configured minimum is the only floor.
 MIN_SEEDERS_FLOOR: int = 0
+WHOLE_SERIES_SEASONS_MIN: int = 2
 UPLOAD_BEFORE_AIR_MARGIN = timedelta(days=2)
 """Time zones and early releases; anything older cannot be that episode."""
 # A per-request pick timeout is bounded like the setting it overrides.
@@ -282,6 +283,7 @@ def api_pick_torrent(
     exclude: Annotated[list[str], Query(max_length=PICK_EXCLUDE_MAX)] = [],  # noqa: B006
     tmdb_id: int | None = None,
     aired: date | None = None,
+    whole_series_of: int | None = Query(default=None, ge=WHOLE_SERIES_SEASONS_MIN),
 ) -> TorrentResult:
     """The same search as ``/torrents`` for one episode, one season's pack
     when ``episode`` is unset, or a movie when ``media_type`` is ``movie``,
@@ -298,7 +300,8 @@ def api_pick_torrent(
     out copies that failed before, each by its info-hash or its release name.
     With ``tmdb_id`` beside ``title``, a show also goes by its other names, and a
     release that names a country it is not from is refused. ``aired`` refuses
-    what was uploaded well before that day.
+    what was uploaded well before that day. ``whole_series_of`` asks for one
+    release with all of a show's seasons, of which there are that many.
     """
     if resolution not in PICK_RESOLUTION_ORDER:
         raise AppException(
@@ -306,7 +309,13 @@ def api_pick_torrent(
             code=ErrorCode.INVALID_INPUT,
             detail=f"resolution must be one of: {', '.join(PICK_RESOLUTION_ORDER)}.",
         )
-    if media_type is MediaType.SHOW and season is None:
+    if whole_series_of is not None and (media_type is MediaType.MOVIE or season is not None):
+        raise AppException(
+            status_code=fastapi_status.HTTP_422_UNPROCESSABLE_CONTENT,
+            code=ErrorCode.INVALID_INPUT,
+            detail="A whole series is a show without a season.",
+        )
+    if media_type is MediaType.SHOW and season is None and whole_series_of is None:
         raise AppException(
             status_code=fastapi_status.HTTP_422_UNPROCESSABLE_CONTENT,
             code=ErrorCode.INVALID_INPUT,
@@ -365,6 +374,7 @@ def api_pick_torrent(
             quality=quality,
             exclude=exclude,
             not_before=aired - UPLOAD_BEFORE_AIR_MARGIN if aired is not None else None,
+            whole_series_of=whole_series_of,
         )
 
     picked = search_and_pick(query, alt_query)
