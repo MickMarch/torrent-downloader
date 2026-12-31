@@ -1,5 +1,8 @@
 """Program files never come with a download."""
 
+from fnmatch import fnmatch
+from http import HTTPStatus
+
 import pytest
 from fastapi.testclient import TestClient
 from pytest_mock import MockerFixture
@@ -59,6 +62,21 @@ def test_it_happens_before_a_torrent_is_added(
     assert names.index("app_set_preferences") < names.index("torrents_add")
 
 
-def test_a_folder_named_after_a_site_is_not_blocked() -> None:
+@pytest.mark.parametrize("name", ["Movie.2026.site.com", "Movie.2026.1080p-GRP", "m.mkv", "m.srt"])
+def test_folders_and_videos_are_not_blocked(name: str) -> None:
     # qBittorrent matches the names of folders as well.
-    assert "*.com" not in PROGRAM_PATTERNS
+    assert not any(fnmatch(name.lower(), pattern) for pattern in PROGRAM_PATTERNS)
+
+
+def test_nothing_is_changed_without_the_vpn(
+    client: TestClient, qb_client, mocker: MockerFixture
+) -> None:
+    router = "torrent_downloader.routers.transfers"
+    qb = qb_client({})
+    mocker.patch(f"{router}.get_torrent_client", return_value=qb)
+    mocker.patch(f"{router}.is_vpn_bound", return_value=False)
+    body = {"source_url": MAGNET, "media_type": "movie", "tmdb_id": 1}
+
+    assert client.post("/api/v1/download", json=body).status_code == HTTPStatus.FORBIDDEN
+    qb.app_set_preferences.assert_not_called()
+    qb.torrents_add.assert_not_called()

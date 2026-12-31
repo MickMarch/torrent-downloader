@@ -102,7 +102,8 @@ PROGRAM_PATTERNS: tuple[str, ...] = tuple(
     )
 )
 """What Windows runs on a double click. qBittorrent ignores the case, and looks at the
-names of folders too: ``*.com`` would leave out a video in ``Movie.site.com``."""
+names of folders too: ``*.com`` would leave out a video in ``Movie.site.com``. ``*.scr`` does
+so for a screener in a folder that ends in ``.SCR``, which no automatic pick takes."""
 
 MAGNET_URL_PREFIX: str = "magnet:?"
 TORRENT_FILE_SUFFIX: str = ".torrent"

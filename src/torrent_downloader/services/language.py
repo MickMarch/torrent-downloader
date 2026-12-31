@@ -38,7 +38,9 @@ LANGUAGE_NAMES: dict[str, str] = {
     "tr": "Turkish",
 }
 
-_MULTI_AUDIO_PATTERN = re.compile(r"(?<![a-z0-9])(multi|dual[\s._-]?audio|dual)(?![a-z0-9])", re.I)
+_MULTI_AUDIO_PATTERN = re.compile(
+    r"(?<![a-z0-9])(multi|dual[\s._-]?audio|dual)(?![a-z0-9])|\+\s*orig", re.I
+)
 
 _DUB_PATTERN = re.compile(r"(?<![a-z])([a-z]+)[\s._-]*dub(?:bed)?(?![a-z])", re.I)
 _DUBS_MISSED_BY_PTN: dict[str, str] = {

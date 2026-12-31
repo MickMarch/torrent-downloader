@@ -37,6 +37,7 @@ class TestParseLanguages:
             ("Movie.Name.2026.1080p.WEB-DL.Czech.Dubbed", ["Czech"], False),
             ("Movie Name 2026 1080p WEB-DL [Eng Dub]", ["English"], False),
             ("Movie Name 2026 1080p LINE DUB", [], False),
+            ("Movie Name 2026 1080p WEB-DL [Ukr Dub + Original]", ["Ukrainian"], True),
             ("Dub House 2026 1080p WEB-DL", [], False),
         ],
     )
