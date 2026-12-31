@@ -20,7 +20,7 @@ from medialab_contracts import (
     TorrentSearchProgress,
     TorrentSearchScope,
 )
-from qbittorrentapi.exceptions import APIConnectionError, Forbidden403Error
+from qbittorrentapi.exceptions import APIConnectionError, Forbidden403Error, NotFound404Error
 
 from torrent_downloader.core.cache import app_cache
 from torrent_downloader.core.config import config
@@ -45,6 +45,10 @@ caller asking for a longer wait wants more than the short run found."""
 
 STATUS_FILTER_ALL: str = "all"
 STATUS_FILTER_SEEDING: str = "seeding"
+STATUS_DISCONNECTED: str = "disconnected"
+TRACKER_WORKING: int = 2
+NO_TRACKER_PREFIX: str = "** ["
+RECENT_SECONDS: int = 30 * 60
 DEFAULT_SPEED_BPS: int = 0
 DEFAULT_PROGRESS: float = 0.0
 DEFAULT_ETA_SECONDS: int = 0
@@ -154,6 +158,37 @@ def get_torrent_client() -> qbittorrentapi.Client | None:
     return client
 
 
+def is_connected(client: qbittorrentapi.Client, transfers: list[TransferInfo]) -> bool:
+    """Whether qBittorrent reaches others at all: data came lately, or a tracker
+    answered its last question. Its own status and the nodes it knows can stay as
+    they were for long after the network is gone."""
+    info: Any = client.transfer_info()
+    if info["connection_status"] == STATUS_DISCONNECTED:
+        return False
+    if any(t.idle_seconds is not None and t.idle_seconds < RECENT_SECONDS for t in transfers):
+        return True
+    return any(_has_working_tracker(client, transfer.hash) for transfer in transfers)
+
+
+def _has_working_tracker(client: qbittorrentapi.Client, torrent_hash: str) -> bool:
+    try:
+        trackers: Any = client.torrents_trackers(torrent_hash)
+    except NotFound404Error:  # removed meanwhile
+        return False
+    return any(
+        tracker["status"] == TRACKER_WORKING
+        for tracker in trackers
+        # DHT and the like are listed too, and always work.
+        if not tracker["url"].startswith(NO_TRACKER_PREFIX)
+    )
+
+
+def _idle_seconds(torrent: Any) -> int | None:
+    """Since the last data, or since it was added while there was none."""
+    since = max(torrent.get("last_activity", 0), torrent.get("added_on", 0))
+    return max(int(time.time()) - since, 0) if since > 0 else None
+
+
 def get_active_transfers(client: qbittorrentapi.Client) -> list[TransferInfo]:
     """Retrieves current torrent transfers from the client."""
     torrents: Any = client.torrents_info(status_filter=STATUS_FILTER_ALL)
@@ -171,6 +206,9 @@ def get_active_transfers(client: qbittorrentapi.Client) -> list[TransferInfo]:
             eta_seconds=torrent.get("eta", DEFAULT_ETA_SECONDS),
             save_path=torrent.get("save_path", DEFAULT_SAVE_PATH),
             content_path=torrent.get("content_path", ""),
+            seeders=max(torrent.get("num_complete", 0), torrent.get("num_seeds", 0), 0),
+            availability=torrent.get("availability"),
+            idle_seconds=_idle_seconds(torrent),
         )
         parsed_transfers.append(transfer_state)
 

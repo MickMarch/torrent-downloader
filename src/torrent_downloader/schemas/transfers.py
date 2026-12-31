@@ -16,3 +16,5 @@ class TransferInfoResponse(BaseModel):
     status: str
     message: str
     data: list[TransferInfo]
+    is_connected: bool
+    """Without a connection, a download without sharers says nothing."""

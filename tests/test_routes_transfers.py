@@ -480,3 +480,48 @@ class TestStagingSavePath:
             _resolve_save_path(MediaType.MOVIE)
         assert excinfo.value.code == ErrorCode.INTERNAL_ERROR
         assert "MEDIA_MOUNT_PATH" in excinfo.value.detail
+
+
+@pytest.mark.parametrize(
+    ("raw", "told"),
+    [
+        # Without its list of files: nobody was ever seen.
+        (
+            {"num_complete": 0, "num_seeds": 0, "last_activity": 400, "added_on": 400},
+            (0, 0.0, 600),
+        ),
+        # The trackers did not say, but somebody is connected.
+        ({"num_complete": -1, "num_seeds": 2, "last_activity": 900, "added_on": 1}, (2, 0.0, 100)),
+        ({"num_complete": -1, "num_seeds": 0, "last_activity": -1, "added_on": 700}, (0, 0.0, 300)),
+        ({}, (0, 0.0, None)),
+    ],
+)
+def test_transfers_say_who_shares_them(client, mocker, raw, told) -> None:
+    mocker.patch("torrent_downloader.services.qbittorrent.time.time", return_value=1000)
+    qb = mocker.MagicMock()
+    qb.torrents_info.return_value = [{"hash": "abc", "availability": 0.0} | raw]
+    mocker.patch("torrent_downloader.routers.transfers.get_torrent_client", return_value=qb)
+    [transfer] = client.get("/api/v1/transfers").json()["data"]
+    assert (transfer["seeders"], transfer["availability"], transfer["idle_seconds"]) == told
+
+
+@pytest.mark.parametrize(
+    ("status", "idle", "trackers", "expected"),
+    [
+        ("firewalled", 9000, [("udp://a", 4), ("udp://b", 2)], True),
+        ("connected", 60, [("udp://a", 4)], True),
+        # Without a network everything else can still look fine.
+        ("connected", 9000, [("** [DHT] **", 2), ("udp://a", 4)], False),
+        ("disconnected", 60, [("udp://a", 2)], False),
+    ],
+)
+def test_transfers_say_if_there_is_a_connection(
+    client, mocker, status, idle, trackers, expected
+) -> None:
+    mocker.patch("torrent_downloader.services.qbittorrent.time.time", return_value=10_000)
+    qb = mocker.MagicMock()
+    qb.torrents_info.return_value = [{"hash": "abc", "last_activity": 10_000 - idle}]
+    qb.transfer_info.return_value = {"connection_status": status}
+    qb.torrents_trackers.return_value = [{"url": u, "status": s} for u, s in trackers]
+    mocker.patch("torrent_downloader.routers.transfers.get_torrent_client", return_value=qb)
+    assert client.get("/api/v1/transfers").json()["is_connected"] is expected
