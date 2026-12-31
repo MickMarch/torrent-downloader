@@ -1,5 +1,6 @@
 """Unit tests for the automatic pick rule over grouped search results."""
 
+import pytest
 from medialab_contracts import PICK_RESOLUTIONS, ReleaseQuality
 
 from torrent_downloader.schemas.torrents import TorrentResult
@@ -445,3 +446,29 @@ class TestCapture:
             min_seeders=NO_FLOOR,
         )
         assert picked == wanted
+
+
+class TestLeftOut:
+    HASH = "a" * 40
+
+    def _best(self, exclude: list[str]) -> TorrentResult | None:
+        failed = _result("The.Wire.S02E05.1080p.BAD", seeders=900)
+        failed.fileUrl = f"magnet:?xt=urn:btih:{self.HASH}&dn=x"
+        other = _result("The.Wire.S02E05.1080p.GOOD", seeders=20)
+        return pick_best(
+            {RES_GROUP_1080: [failed, other]},
+            season=SEASON,
+            episode=EPISODE,
+            resolution=RES_GROUP_1080,
+            min_seeders=NO_FLOOR,
+            exclude=exclude,
+        )
+
+    @pytest.mark.parametrize("failed", [HASH, HASH.upper(), "the.wire.s02e05.1080p.bad"])
+    def test_a_failed_copy_is_not_picked_again(self, failed: str) -> None:
+        picked = self._best([failed])
+        assert picked is not None and picked.fileName.endswith("GOOD")
+
+    def test_nothing_left_out_picks_the_best(self) -> None:
+        picked = self._best(["", "another"])
+        assert picked is not None and picked.fileName.endswith("BAD")

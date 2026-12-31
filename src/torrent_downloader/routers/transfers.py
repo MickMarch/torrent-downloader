@@ -1,7 +1,5 @@
 """Transfers router: download submission, transfer listing, and seeding control."""
 
-import re
-
 import qbittorrentapi
 from fastapi import APIRouter, Request
 from fastapi import status as fastapi_status
@@ -10,7 +8,7 @@ from qbittorrentapi.exceptions import Conflict409Error
 
 from torrent_downloader.core.cache import app_cache
 from torrent_downloader.core.config import config
-from torrent_downloader.core.constants import TAG_TRANSFERS
+from torrent_downloader.core.constants import MAGNET_HASH_PATTERN, TAG_TRANSFERS
 from torrent_downloader.core.errors import AppException, ErrorCode
 from torrent_downloader.core.limiter import RATE_LIMIT_DEFAULT, limiter
 from torrent_downloader.core.logger import app_logger
@@ -36,7 +34,6 @@ from torrent_downloader.services.source import (
 
 router = APIRouter(tags=[TAG_TRANSFERS])
 
-MAGNET_HASH_PATTERN = re.compile(r"xt=urn:btih:([a-fA-F0-9]{40}|[a-zA-Z2-7]{32})")
 MEDIA_TYPE_CACHE_PREFIX = "media_type:"
 PATH_SEPARATOR = "/"
 
