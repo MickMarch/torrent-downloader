@@ -34,6 +34,7 @@ from torrent_downloader.services.numbering import (
     strip_release_version,
 )
 from torrent_downloader.services.search_progress import search_progress
+from torrent_downloader.services.title_match import says_complete_series
 
 search_timeout_override: ContextVar[int | None] = ContextVar(
     "search_timeout_override", default=None
@@ -729,6 +730,16 @@ def is_exact_season_pack(name: str, season: int) -> bool:
     return _parsed_seasons(parsed.get("season")) == [season] and parsed.get("episode") is None
 
 
+def is_whole_series(name: str, seasons: int) -> bool:
+    """Whether a release name targets every season of a show: seasons 1 to
+    ``seasons`` and no other, or the complete series without naming any."""
+    parsed: dict[str, Any] = _parse_episode_name(name)
+    if parsed.get("episode") is not None:
+        return False
+    named = sorted(_parsed_seasons(parsed.get("season")))
+    return named == list(range(1, seasons + 1)) if named else says_complete_series(name)
+
+
 def is_exact_episode(name: str, season: int, episode: int) -> bool:
     """Whether a release name targets exactly one episode: a single parsed
     season equal to ``season`` and a single parsed episode equal to ``episode``.
@@ -773,12 +784,14 @@ def pick_best(
     quality: ReleaseQuality = ReleaseQuality.HOME,
     exclude: Iterable[str] = (),
     not_before: date | None = None,
+    whole_series_of: int | None = None,
 ) -> TorrentResult | None:
     """The automatic pick rule over grouped search results.
 
     Pure: no I/O and ``grouped`` is not modified. In order: only releases
     naming exactly this episode (or, with ``episode`` unset, exactly this
-    season's pack; with ``season`` unset too, a movie release), never a
+    season's pack; with ``season`` unset too, a movie release, or all of the
+    ``whole_series_of`` seasons of a show), never a
     pre-release capture (``PRE_RELEASE_QUALITIES``) or, for the ``CAPTURE``
     quality, nothing else; only those not marked as another title and with at
     least ``min_seeders``,
@@ -805,6 +818,8 @@ def pick_best(
         return not_before is not None and uploaded is not None and uploaded < not_before
 
     def targets(name: str) -> bool:
+        if whole_series_of is not None:
+            return is_whole_series(name, whole_series_of)
         if season is None:
             return is_movie_release(name)
         if episode is None:

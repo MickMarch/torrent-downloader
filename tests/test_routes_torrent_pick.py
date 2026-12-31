@@ -451,3 +451,37 @@ class TestTheRightShow:
         mocker.patch(f"{SEARCH_ROUTER}.get_show_identity", side_effect=TmdbUnavailableError("down"))
         _patch_pipeline(mocker, [_uploaded("Love Island S06E01 1080p", None)])
         assert client.get(PICK_URL, params=CZECH_PARAMS).status_code == 503
+
+
+class TestTheWholeSeries:
+    PARAMS = {
+        "query": "the wire",
+        "resolution": "1080p",
+        "whole_series_of": 5,
+        "title": "The Wire",
+        "year": 2002,
+    }
+
+    @pytest.mark.parametrize(
+        ("name", "status"),
+        [
+            ("The Wire S01-S05 1080p BluRay", 200),
+            ("The Wire (2002) Season 1-5 S01-S05 (1080p BluRay x265)", 200),
+            ("The Wire Complete Series 1080p", 200),
+            ("The Wire S01-S03 1080p", 404),
+            ("The Wire S01-S06 1080p", 404),
+            ("The Wire S01 1080p", 404),
+            ("The Wire S01E01 1080p", 404),
+            ("The Wire 1080p", 404),
+            ("The Wire Tapping S01-S05 1080p", 404),
+        ],
+    )
+    def test_takes_every_season_or_nothing(
+        self, client: TestClient, mocker: MockerFixture, name: str, status: int
+    ) -> None:
+        _patch_pipeline(mocker, [_make_torrent(name, 900, "magnet:?xt=urn:btih:eee")])
+        assert client.get(PICK_URL, params=self.PARAMS).status_code == status
+
+    @pytest.mark.parametrize("more", [{"season": 1}, {"media_type": "movie"}])
+    def test_is_a_show_without_a_season(self, client: TestClient, more: dict[str, Any]) -> None:
+        assert client.get(PICK_URL, params=self.PARAMS | more).status_code == 422

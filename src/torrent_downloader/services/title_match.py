@@ -76,6 +76,10 @@ def _title_forms(name: str, parsed_title: str, media_type: MediaType) -> set[str
     return forms - {""}
 
 
+def says_complete_series(name: str) -> bool:
+    return _COMPLETE_SERIES.search(name) is not None
+
+
 def split_country(title: str) -> tuple[str, str | None]:
     """ "Love Island USA" is "Love Island" of ``US``. A title that merely ends in
     such a word ("This Is Us") splits too, which no caller minds."""

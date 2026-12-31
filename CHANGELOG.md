@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- `whole_series_of` on `GET /search/torrents/pick`: one release with every season of a show (MickMarch/medialab#274).
+
 ## [1.37.0] - 2026-12-31
 
 ### Added
