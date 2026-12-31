@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.36.1] - 2026-12-31
+
 ### Fixed
 
 - Program files (`.exe` and the like) are left out of every download: qBittorrent is told so before a torrent is added, and patterns of your own stay, also those saved while the setting was off (MickMarch/medialab#270).
