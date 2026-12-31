@@ -1,5 +1,6 @@
 """Search router: TMDB metadata lookup and qBittorrent plugin torrent search."""
 
+from datetime import date, timedelta
 from itertools import chain
 from typing import Annotated, Any
 
@@ -68,7 +69,7 @@ from torrent_downloader.services.qbittorrent import (
     union_by_url,
 )
 from torrent_downloader.services.suggest import suggest
-from torrent_downloader.services.title_match import is_title_match
+from torrent_downloader.services.title_match import is_title_match, short_country_title
 from torrent_downloader.services.tmdb import (
     NUMBERING_AUTO,
     TMDB_FIRST_PAGE,
@@ -82,6 +83,7 @@ from torrent_downloader.services.tmdb import (
     get_episode_groups,
     get_movie_details,
     get_series_episodes,
+    get_show_identity,
     get_show_numbering,
     get_tv_details,
     get_videos,
@@ -92,6 +94,8 @@ router = APIRouter(prefix="/search", tags=[TAG_SEARCH])
 
 # A pick's seeder floor; 0 means the pipeline's configured minimum is the only floor.
 MIN_SEEDERS_FLOOR: int = 0
+UPLOAD_BEFORE_AIR_MARGIN = timedelta(days=2)
+"""Time zones and early releases; anything older cannot be that episode."""
 # A per-request pick timeout is bounded like the setting it overrides.
 _SEARCH_TIMEOUT_SPEC = runtime_settings.spec(SEARCH_TIMEOUT_SETTING_KEY)
 
@@ -276,6 +280,8 @@ def api_pick_torrent(
     year: int | None = None,
     fallback: bool | None = None,
     exclude: Annotated[list[str], Query(max_length=PICK_EXCLUDE_MAX)] = [],  # noqa: B006
+    tmdb_id: int | None = None,
+    aired: date | None = None,
 ) -> TorrentResult:
     """The same search as ``/torrents`` for one episode, one season's pack
     when ``episode`` is unset, or a movie when ``media_type`` is ``movie``,
@@ -290,6 +296,9 @@ def api_pick_torrent(
     is refused, and so is a movie release that names no year. ``fallback``
     overrides ``pick_resolution_fallback`` for this pick. ``exclude`` leaves
     out copies that failed before, each by its info-hash or its release name.
+    With ``tmdb_id`` beside ``title``, a show also goes by its other names, and a
+    release that names a country it is not from is refused. ``aired`` refuses
+    what was uploaded well before that day.
     """
     if resolution not in PICK_RESOLUTION_ORDER:
         raise AppException(
@@ -314,6 +323,18 @@ def api_pick_torrent(
             detail="Invalid season/episode.",
         ) from error
 
+    titles: list[str] = [title] if title else []
+    countries: list[str] = []
+    if title and tmdb_id is not None and media_type is MediaType.SHOW:
+        try:
+            identity = get_show_identity(tmdb_id)
+        except TmdbUnavailableError as error:
+            raise _tmdb_error(error) from error
+        titles += identity.names
+        countries = identity.countries
+    if title and media_type is MediaType.SHOW:
+        alt_query = alt_query or short_country_title(title)
+
     token = search_timeout_override.set(timeout_seconds)
     try:
         grouped: dict[str, list[TorrentResult]] = _search_grouped(
@@ -324,7 +345,12 @@ def api_pick_torrent(
     if title:
         for result in chain.from_iterable(grouped.values()):
             result.titleMatch = is_title_match(
-                result.fileName, [title], year, media_type, needs_year=year is not None
+                result.fileName,
+                titles,
+                year,
+                media_type,
+                needs_year=year is not None,
+                countries=countries,
             )
     lower: bool = config.pick_resolution_fallback is PickFallback.LOWER
     picked: TorrentResult | None = pick_best(
@@ -338,6 +364,7 @@ def api_pick_torrent(
         prefer_multi_audio=prefer_multi_audio,
         quality=quality,
         exclude=exclude,
+        not_before=aired - UPLOAD_BEFORE_AIR_MARGIN if aired is not None else None,
     )
     if picked is None:
         raise AppException(

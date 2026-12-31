@@ -19,6 +19,8 @@ class TorrentResult(BaseModel):
     """More than one audio track (``MULTi`` / ``DUAL``), usually incl. the original."""
     titleMatch: bool | None = None
     """Whether the name is for the requested title; None when no title was given."""
+    pubDate: int | None = None
+    """When it was uploaded, in Unix seconds, as the site says; not above 0 when unknown."""
     resolution: str | None = None
     """The resolution group it was put in."""
 
