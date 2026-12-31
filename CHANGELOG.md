@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.36.0] - 2026-12-31
+
 ### Added
 
 - `exclude` on `GET /search/torrents/pick`: the info-hash or release name of copies that failed before and are not picked again (MickMarch/medialab#263).
