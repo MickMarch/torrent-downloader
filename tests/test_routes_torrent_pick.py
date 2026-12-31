@@ -374,8 +374,13 @@ CZECH_PARAMS = {
 USA_PARAMS = {**CZECH_PARAMS, "query": "Love Island USA", "title": "Love Island USA", "year": 2019}
 
 
-def _uploaded(name: str, day: date | None) -> dict[str, Any]:
-    seconds = -1 if day is None else int(datetime.combine(day, time(), UTC).timestamp())
+ODD_DATES = {None: -1, "milliseconds": 1_767_139_200_000, "text": "last week"}
+
+
+def _uploaded(name: str, day: Any) -> dict[str, Any]:
+    seconds: Any = ODD_DATES.get(day)
+    if isinstance(day, date):
+        seconds = int(datetime.combine(day, time(), UTC).timestamp())
     return _make_torrent(name, 50, f"magnet:?xt=urn:btih:{name}") | {"pubDate": seconds}
 
 
@@ -401,10 +406,12 @@ class TestTheRightShow:
             (AIRED - timedelta(days=2), 200),
             (AIRED + timedelta(days=100), 200),
             (None, 200),
+            ("milliseconds", 200),
+            ("text", 200),
         ],
     )
     def test_an_upload_from_before_it_aired_is_refused(
-        self, client: TestClient, mocker: MockerFixture, day: date | None, status: int
+        self, client: TestClient, mocker: MockerFixture, day: Any, status: int
     ) -> None:
         _patch_pipeline(mocker, [_uploaded("Love Island S06E01 1080p", day)])
         params = {**CZECH_PARAMS, "aired": AIRED.isoformat()}
@@ -431,7 +438,12 @@ class TestTheRightShow:
         _patch_pipeline(mocker, [_uploaded("Love Island US S06E01 1080p", None)])
         searched = mocker.spy(search_module, "_search_grouped")
         assert client.get(PICK_URL, params=USA_PARAMS).status_code == 200
-        assert searched.call_args.args[:2] == ("Love Island USA", "Love Island US")
+        assert [call.args[0] for call in searched.call_args_list] == ["Love Island USA"]
+
+        mocker.patch.object(search_module, "_search_grouped", side_effect=[{}, {}]).reset_mock()
+        assert client.get(PICK_URL, params=USA_PARAMS).status_code == 404
+        queries = [call.args[0] for call in search_module._search_grouped.call_args_list]  # type: ignore[attr-defined]
+        assert queries == ["Love Island USA", "Love Island US"]
 
     def test_without_an_answer_from_tmdb_nothing_is_picked(
         self, client: TestClient, mocker: MockerFixture

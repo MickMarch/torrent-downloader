@@ -7,7 +7,7 @@ from collections.abc import Iterable, Iterator, Sequence
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import contextmanager
 from contextvars import ContextVar
-from datetime import UTC, date, datetime
+from datetime import date
 from typing import Any
 
 import PTN
@@ -801,9 +801,8 @@ def pick_best(
         )
 
     def is_too_old(result: TorrentResult) -> bool:
-        if not_before is None or result.pubDate is None or result.pubDate <= 0:
-            return False
-        return datetime.fromtimestamp(result.pubDate, UTC).date() < not_before
+        uploaded = result.uploaded_on
+        return not_before is not None and uploaded is not None and uploaded < not_before
 
     def targets(name: str) -> bool:
         if season is None:

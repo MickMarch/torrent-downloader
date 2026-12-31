@@ -329,43 +329,49 @@ def api_pick_torrent(
         try:
             identity = get_show_identity(tmdb_id)
         except TmdbUnavailableError as error:
-            raise _tmdb_error(error) from error
+            # Also for an unknown show: a 404 here means "no release found".
+            raise _tmdb_unavailable(error) from error
         titles += identity.names
         countries = identity.countries
-    if title and media_type is MediaType.SHOW:
-        alt_query = alt_query or short_country_title(title)
-
-    token = search_timeout_override.set(timeout_seconds)
-    try:
-        grouped: dict[str, list[TorrentResult]] = _search_grouped(
-            query, alt_query, scope, absolute if episode is not None else None
-        )
-    finally:
-        search_timeout_override.reset(token)
-    if title:
-        for result in chain.from_iterable(grouped.values()):
-            result.titleMatch = is_title_match(
-                result.fileName,
-                titles,
-                year,
-                media_type,
-                needs_year=year is not None,
-                countries=countries,
-            )
     lower: bool = config.pick_resolution_fallback is PickFallback.LOWER
-    picked: TorrentResult | None = pick_best(
-        grouped,
-        season=season,
-        episode=episode,
-        resolution=resolution,
-        min_seeders=config.minimum_seeders if min_seeders is None else min_seeders,
-        fallback=lower if fallback is None else fallback,
-        absolute=absolute,
-        prefer_multi_audio=prefer_multi_audio,
-        quality=quality,
-        exclude=exclude,
-        not_before=aired - UPLOAD_BEFORE_AIR_MARGIN if aired is not None else None,
-    )
+
+    def search_and_pick(query: str, alt_query: str | None) -> TorrentResult | None:
+        token = search_timeout_override.set(timeout_seconds)
+        try:
+            grouped: dict[str, list[TorrentResult]] = _search_grouped(
+                query, alt_query, scope, absolute if episode is not None else None
+            )
+        finally:
+            search_timeout_override.reset(token)
+        if title:
+            for result in chain.from_iterable(grouped.values()):
+                result.titleMatch = is_title_match(
+                    result.fileName,
+                    titles,
+                    year,
+                    media_type,
+                    needs_year=year is not None,
+                    countries=countries,
+                )
+        return pick_best(
+            grouped,
+            season=season,
+            episode=episode,
+            resolution=resolution,
+            min_seeders=config.minimum_seeders if min_seeders is None else min_seeders,
+            fallback=lower if fallback is None else fallback,
+            absolute=absolute,
+            prefer_multi_audio=prefer_multi_audio,
+            quality=quality,
+            exclude=exclude,
+            not_before=aired - UPLOAD_BEFORE_AIR_MARGIN if aired is not None else None,
+        )
+
+    picked = search_and_pick(query, alt_query)
+    if picked is None and title and media_type is MediaType.SHOW:
+        # A second search only when needed: each one takes the whole timeout.
+        short = short_country_title(title)
+        picked = search_and_pick(short, None) if short else None
     if picked is None:
         raise AppException(
             status_code=fastapi_status.HTTP_404_NOT_FOUND,

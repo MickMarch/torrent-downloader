@@ -13,7 +13,6 @@ from torrent_downloader.services.numbering import parse_absolute_episode, strip_
 MOVIE_YEAR_TOLERANCE = 1
 """Festival and general releases can fall in neighbouring years."""
 
-_COUNTRY_SUFFIX = re.compile(r"\s\(?(?:us|uk|au|ca|nz)\)?$", re.I)
 _ABSOLUTE_SUFFIX = re.compile(r"\s*-\s*\d+$")
 """What PTN leaves in the title of a four-digit absolute episode."""
 
@@ -33,12 +32,13 @@ _COUNTRY_CODES = {
 }
 """How release names and titles spell a country, against TMDB's code for it."""
 _COUNTRY = "|".join(_COUNTRY_CODES)
+_COUNTRY_SUFFIX = re.compile(rf"\s\(?(?:{_COUNTRY})\)?$", re.I)
+_ALSO_KNOWN_AS = re.compile(r"\saka\s", re.I)
 _COUNTRY_IN_TITLE = re.compile(rf"^(.+?)\s+(?:\(({_COUNTRY})\)|({_COUNTRY}))$", re.I)
-_RELEASE_AFTER_TITLE = r"s\d|season\d|(?:19|20)\d{2}|complete"
-_COUNTRY_AFTER_TITLE = re.compile(rf"({_COUNTRY})(?={_RELEASE_AFTER_TITLE})")
+_RELEASE_AFTER_TITLE = r"s\d|season\d|series\d|\d{1,2}x\d|(?:19|20)\d{2}|complete"
 _SHORT_COUNTRY = {"US": "US", "GB": "UK", "AU": "AU", "CA": "CA", "NZ": "NZ"}
 _YEAR_AFTER_TITLE = re.compile(
-    r"(?:us|uk|au|ca|nz)?"
+    rf"(?:{_COUNTRY})?"
     r"(?:(?:the)?(?:complete|full|entire)(?:tv)?(?:series|show|collection))?"
     r"((?:19|20)\d{2})(?!p)"
 )
@@ -72,6 +72,7 @@ def _title_forms(name: str, parsed_title: str, media_type: MediaType) -> set[str
         forms |= {_normalize(_SEASONS_MARKER.split(parsed_title)[0])}
         # "The Office US" is how releases tell two shows of one name apart.
         forms |= {_normalize(_COUNTRY_SUFFIX.sub("", parsed_title.strip()))}
+        forms |= {_normalize(part) for part in _ALSO_KNOWN_AS.split(parsed_title)}
     return forms - {""}
 
 
@@ -94,12 +95,15 @@ def short_country_title(title: str) -> str | None:
     return None if _normalize(short) == _normalize(title) else short
 
 
-def _country_after(name: str, title: str) -> str | None:
-    """The country a release name carries straight after ``title``."""
+def _country_after(name: str, title: str, own: Collection[str] = ()) -> str | None:
+    """The country a release name carries straight after ``title``. TMDB's codes
+    in ``own`` count too: "The Traitors IE"."""
+    codes = _COUNTRY_CODES | {code.casefold(): code for code in own}
     wanted = _normalize(title)
     _, found, rest = _normalize(name).partition(wanted) if wanted else ("", "", "")
-    match = _COUNTRY_AFTER_TITLE.match(rest) if found else None
-    return _COUNTRY_CODES[match[1]] if match else None
+    spellings = "|".join(map(re.escape, codes))
+    match = re.match(rf"({spellings})(?={_RELEASE_AFTER_TITLE})", rest) if found else None
+    return codes[match[1]] if match else None
 
 
 def _names_country_title(name: str, titles: Iterable[str]) -> bool:
@@ -115,10 +119,10 @@ def _names_country_title(name: str, titles: Iterable[str]) -> bool:
     return False
 
 
-def _is_from_elsewhere(name: str, titles: Iterable[str], countries: Collection[str]) -> bool:
-    """Whether the name carries a country the show is not from."""
-    said = {_country_after(name, title) for title in titles} - {None}
-    return bool(said) and said.isdisjoint(countries)
+def _said_countries(name: str, titles: Iterable[str], countries: Collection[str]) -> set[str]:
+    """The countries the name carries after one of ``titles``."""
+    said = (_country_after(name, title, countries) for title in titles)
+    return {country for country in said if country is not None}
 
 
 def _show_year(name: str, wanted: set[str]) -> int | None:
@@ -156,9 +160,12 @@ def is_title_match(
     wanted = {_normalize(title) for title in titles} - {""}
     is_show = media_type is MediaType.SHOW
     named = bool(_title_forms(name, str(parsed.get("title") or ""), media_type) & wanted)
-    if not named and not (is_show and _names_country_title(name, titles)):
+    said = _said_countries(name, titles, countries) if is_show and countries else set()
+    if said and said.isdisjoint(countries):
         return False
-    if is_show and countries and _is_from_elsewhere(name, titles, countries):
+    # "The Traitors IE" is named by its country, whatever the parse made of it.
+    is_by_country = _normalize(name).startswith(tuple(wanted)) and bool(said)
+    if not (named or is_by_country or (is_show and _names_country_title(name, titles))):
         return False
 
     numbered = parsed.get("season") is not None or parsed.get("episode") is not None

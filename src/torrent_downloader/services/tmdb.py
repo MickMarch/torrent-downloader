@@ -612,6 +612,8 @@ def get_series_episodes(series_id: int) -> SeriesEpisodesResponse:
 
 ENDPOINT_ALTERNATIVE_TITLES: str = "alternative_titles"
 FIELD_ORIGIN_COUNTRY: str = "origin_country"
+FIELD_PRODUCTION_COUNTRIES: str = "production_countries"
+FIELD_COUNTRY_CODE: str = "iso_3166_1"
 FIELD_ORIGINAL_NAME: str = "original_name"
 FIELD_ALTERNATIVE_TITLE: str = "title"
 
@@ -638,7 +640,8 @@ def get_show_identity(series_id: int) -> ShowIdentity:
             names = [name for name in names if name and name.casefold() != base.casefold()]
         return {
             "names": list(dict.fromkeys(name for name in names if name)),
-            "countries": raw.get(FIELD_ORIGIN_COUNTRY) or [],
+            "countries": raw.get(FIELD_ORIGIN_COUNTRY)
+            or [made[FIELD_COUNTRY_CODE] for made in raw.get(FIELD_PRODUCTION_COUNTRIES) or []],
         }
 
     key = (CACHE_NAMESPACE_DISCOVER, "identity", series_id, config.target_language)

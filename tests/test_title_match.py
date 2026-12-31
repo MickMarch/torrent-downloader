@@ -211,6 +211,13 @@ CZECH = ["CZ", "SK"]
         ("Love Island S03E11 HDTV x264-JIVE", "Love Island", ["GB"], True),
         ("Euphoria.US.S01.REPACK.1080p.AMZN.WEBRip", "Euphoria", ["US"], True),
         ("Euphoria US S02 COMPLETE 1080p WEBRip", "Euphoria", ["US"], True),
+        ("Top.Gear.USA.S01E01.720p", "Top Gear", ["US"], True),
+        ("Top.Gear.USA.S01E01.720p", "Top Gear", ["GB"], False),
+        ("Love Island US 6x01 1080p", "Love Island", CZECH, False),
+        ("Love Island US Series 6 Episode 1 1080p", "Love Island", CZECH, False),
+        ("Love Island CZ S06E01 1080p", "Love Island", CZECH, True),
+        ("The Traitors IE S01E02 1080p", "The Traitors", ["IE"], True),
+        ("Money Heist AKA La Casa de Papel S01E01", "Money Heist", ["ES"], True),
         # A title that ends in a country goes by any spelling of it, never without.
         ("Love Island US S06E01 1080p WEB h264-EDITH", "Love Island USA", ["US"], True),
         ("Love Island USA S06E01 1080p", "Love Island USA", ["US"], True),

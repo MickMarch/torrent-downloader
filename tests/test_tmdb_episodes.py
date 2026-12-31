@@ -311,6 +311,15 @@ def test_show_identity_names_and_countries(mocker: MockerFixture) -> None:
 
 
 @pytest.mark.usefixtures("cache", "tmdb_config")
+def test_without_an_origin_the_countries_that_made_it_count(mocker: MockerFixture) -> None:
+    _mock_get(
+        mocker,
+        {"name": "X", "origin_country": [], "production_countries": [{"iso_3166_1": "CZ"}]},
+    )
+    assert get_show_identity(5).countries == ["CZ"]
+
+
+@pytest.mark.usefixtures("cache", "tmdb_config")
 def test_a_country_title_never_goes_by_its_bare_name(mocker: MockerFixture) -> None:
     payload = {
         "name": "Love Island USA",

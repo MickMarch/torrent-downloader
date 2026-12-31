@@ -1,6 +1,9 @@
 """Schemas for torrent search results returned by the qBittorrent plugin search."""
 
-from pydantic import BaseModel
+from datetime import UTC, date, datetime
+from typing import Any
+
+from pydantic import BaseModel, field_validator
 
 
 class TorrentResult(BaseModel):
@@ -23,6 +26,21 @@ class TorrentResult(BaseModel):
     """When it was uploaded, in Unix seconds, as the site says; not above 0 when unknown."""
     resolution: str | None = None
     """The resolution group it was put in."""
+
+    @field_validator("pubDate", mode="before")
+    @classmethod
+    def _only_a_number(cls, value: Any) -> int | None:
+        """Plugins write what they like; a strange date must not cost the result."""
+        return value if isinstance(value, int) else None
+
+    @property
+    def uploaded_on(self) -> date | None:
+        if self.pubDate is None or self.pubDate <= 0:
+            return None
+        try:
+            return datetime.fromtimestamp(self.pubDate, UTC).date()
+        except (OverflowError, OSError, ValueError):
+            return None
 
 
 class TorrentSearchResponse(BaseModel):
