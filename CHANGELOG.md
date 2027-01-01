@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.42.0] - 2027-01-01
+
 ### Added
 
 - The answer without a copy of `GET /search/torrents/pick` says why with `reason`: too few sharers, only in another quality, only copies that failed before, or not listed at all. The nearest miss wins (MickMarch/medialab#286).
