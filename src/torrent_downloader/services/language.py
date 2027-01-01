@@ -12,9 +12,8 @@ import re
 from enum import Enum
 from typing import Any
 
-import PTN
-
 from torrent_downloader.core.logger import app_logger
+from torrent_downloader.services.release_name import parse_release_name
 
 LANGUAGES_KEY = "languages"
 MULTI_AUDIO_KEY = "multiAudio"
@@ -75,7 +74,7 @@ def parse_languages(file_name: str) -> tuple[list[str], bool]:
     untagged. Subtitle tags (``VOSTFR``, ``ENG.SUBS``) are not audio and are
     ignored here.
     """
-    parsed: dict[str, Any] = PTN.parse(file_name)
+    parsed: dict[str, Any] = parse_release_name(file_name)
     language = parsed.get("language")
     if isinstance(language, list):
         languages = [str(lang) for lang in language]

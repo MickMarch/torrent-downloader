@@ -10,7 +10,6 @@ from contextvars import ContextVar
 from datetime import date
 from typing import Any
 
-import PTN
 import qbittorrentapi
 from medialab_contracts import (
     CREDENTIAL_QB_API_KEY,
@@ -34,6 +33,7 @@ from torrent_downloader.services.numbering import (
     parse_absolute_episode,
     strip_release_version,
 )
+from torrent_downloader.services.release_name import parse_release_name
 from torrent_downloader.services.search_progress import search_progress
 from torrent_downloader.services.title_match import says_complete_series
 
@@ -364,7 +364,7 @@ def filter_by_year(results: list[dict[str, Any]], year: int) -> list[dict[str, A
     year are dropped: without the year in the pattern they are the noise."""
     kept: list[dict[str, Any]] = []
     for result in results:
-        parsed_year = PTN.parse(result.get("fileName", "")).get("year")
+        parsed_year = parse_release_name(result.get("fileName", "")).get("year")
         if parsed_year == year:
             kept.append(result)
     return kept
@@ -744,7 +744,7 @@ def group_by_resolution(
     }
 
     for result in results:
-        parsed: dict[str, Any] = PTN.parse(result.get("fileName", ""))
+        parsed: dict[str, Any] = parse_release_name(result.get("fileName", ""))
         resolution: str = str(parsed.get("resolution", "")).lower()
 
         if resolution in RES_4K_KEYS:
@@ -761,7 +761,7 @@ def group_by_resolution(
 
 def _parse_episode_name(name: str) -> dict[str, Any]:
     """PTN over ``name`` with any release version after the episode code removed."""
-    parsed: dict[str, Any] = PTN.parse(strip_release_version(name))
+    parsed: dict[str, Any] = parse_release_name(strip_release_version(name))
     return parsed
 
 
@@ -802,13 +802,13 @@ def is_absolute_episode(name: str, absolute: int) -> bool:
 def is_movie_release(name: str) -> bool:
     """Whether a release name carries no parsed season or episode, so it cannot
     be a TV release that happens to share a movie's title."""
-    parsed: dict[str, Any] = PTN.parse(name)
+    parsed: dict[str, Any] = parse_release_name(name)
     return parsed.get("season") is None and parsed.get("episode") is None
 
 
 def is_pre_release(name: str) -> bool:
     """Whether a release name parses as a cam, telesync, telecine or screener."""
-    parsed: dict[str, Any] = PTN.parse(name)
+    parsed: dict[str, Any] = parse_release_name(name)
     return parsed.get("quality") in PRE_RELEASE_QUALITIES or bool(
         _PRE_RELEASE_MISSED_BY_PTN.search(name)
     )

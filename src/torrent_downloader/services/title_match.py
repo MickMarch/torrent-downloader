@@ -5,10 +5,10 @@ import unicodedata
 from collections.abc import Collection, Iterable
 from typing import Any
 
-import PTN
 from medialab_contracts import MediaType
 
 from torrent_downloader.services.numbering import parse_absolute_episode, strip_release_version
+from torrent_downloader.services.release_name import parse_release_name
 
 MOVIE_YEAR_TOLERANCE = 1
 """Festival and general releases can fall in neighbouring years."""
@@ -168,7 +168,7 @@ def is_title_match(
     carry a season or an episode. With ``countries``, the TMDB codes a show is
     from, "Love Island US" is not the British show.
     """
-    parsed: dict[str, Any] = PTN.parse(strip_release_version(name))
+    parsed: dict[str, Any] = parse_release_name(strip_release_version(name))
     titles = list(titles)
     wanted = {_normalize(title) for title in titles} - {""}
     is_show = media_type is MediaType.SHOW
