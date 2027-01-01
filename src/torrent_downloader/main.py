@@ -10,12 +10,12 @@ from fastapi import Depends, FastAPI, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
-from medialab_contracts import API_PREFIX, HEALTH_PATH
+from medialab_contracts import API_PREFIX, HEALTH_PATH, NoCandidateResponse
 from slowapi.errors import RateLimitExceeded
 
 from torrent_downloader.core.auth import verify_api_key
 from torrent_downloader.core.config import config
-from torrent_downloader.core.errors import AppException, ErrorCode
+from torrent_downloader.core.errors import AppException, ErrorCode, NoCandidateError
 from torrent_downloader.core.limiter import limiter
 from torrent_downloader.core.logger import app_logger
 from torrent_downloader.core.middleware import RequestLoggingMiddleware
@@ -91,6 +91,14 @@ async def app_exception_handler(request: Request, exc: AppException) -> JSONResp
         status_code=exc.status_code,
         content={"status": "error", "code": exc.code.value, "detail": exc.detail},
     )
+
+
+@app.exception_handler(NoCandidateError)
+async def no_candidate_handler(request: Request, exc: NoCandidateError) -> JSONResponse:
+    body = NoCandidateResponse(
+        status="error", code=exc.code.value, detail=exc.detail, reason=exc.reason
+    )
+    return JSONResponse(status_code=exc.status_code, content=body.model_dump(mode="json"))
 
 
 @app.exception_handler(RequestValidationError)
