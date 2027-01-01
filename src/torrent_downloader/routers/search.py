@@ -12,6 +12,8 @@ from medialab_contracts import (
     SUGGEST_QUERY_MIN_LENGTH,
     EpisodeGroupsResponse,
     MediaType,
+    MissReason,
+    NoCandidateResponse,
     PeopleSearchResponse,
     PersonDetail,
     ReleaseQuality,
@@ -29,7 +31,7 @@ from pydantic import ValidationError
 
 from torrent_downloader.core.config import config
 from torrent_downloader.core.constants import PICK_EXCLUDE_MAX, TAG_SEARCH, PickFallback
-from torrent_downloader.core.errors import AppException, ErrorCode
+from torrent_downloader.core.errors import AppException, ErrorCode, NoCandidateError
 from torrent_downloader.core.limiter import (
     RATE_LIMIT_DEFAULT,
     RATE_LIMIT_ORIGIN,
@@ -267,7 +269,10 @@ def api_search_progress(
     summary="Runs a movie, season or episode search and returns the release the pick rule chooses.",
     responses={
         **_SEARCH_ERROR_RESPONSES,
-        404: {"model": ErrorResponse, "description": "No release satisfies the pick rule."},
+        404: {
+            "model": NoCandidateResponse,
+            "description": "No release satisfies the pick rule, and the nearest miss.",
+        },
         503: {"model": ErrorResponse, "description": "qBittorrent client unavailable."},
     },
 )
@@ -312,6 +317,8 @@ def api_pick_torrent(
     release that names a country it is not from is refused. ``aired`` refuses
     what was uploaded well before that day. ``whole_series_of`` asks for one
     release with all of a show's seasons, of which there are that many.
+    The configured minimum of seeders is a floor under ``min_seeders``. A 404 says
+    with ``reason`` what was nearest to being taken.
     """
     if resolution not in PICK_RESOLUTION_ORDER:
         raise AppException(
@@ -354,11 +361,18 @@ def api_pick_torrent(
         countries = identity.countries
     lower: bool = config.pick_resolution_fallback is PickFallback.LOWER
 
-    def search_and_pick(query: str, alt_query: str | None) -> TorrentResult | None:
+    floor: int = config.minimum_seeders
+
+    def search_and_pick(query: str, alt_query: str | None) -> TorrentResult | MissReason:
         token = search_timeout_override.set(timeout_seconds)
         try:
             grouped: dict[str, list[TorrentResult]] = _search_grouped(
-                query, alt_query, scope, absolute if episode is not None else None
+                query,
+                alt_query,
+                scope,
+                absolute if episode is not None else None,
+                # What has too few is left out below, where that is a reason.
+                minimum_seeders=0,
             )
         finally:
             search_timeout_override.reset(token)
@@ -377,7 +391,7 @@ def api_pick_torrent(
             season=season,
             episode=episode,
             resolution=resolution,
-            min_seeders=config.minimum_seeders if min_seeders is None else min_seeders,
+            min_seeders=max(floor, min_seeders or 0),
             fallback=lower if fallback is None else fallback,
             absolute=absolute,
             prefer_multi_audio=prefer_multi_audio,
@@ -388,16 +402,15 @@ def api_pick_torrent(
         )
 
     picked = search_and_pick(query, alt_query)
-    if picked is None and title and media_type is MediaType.SHOW:
+    if isinstance(picked, MissReason) and title and media_type is MediaType.SHOW:
         # A second search only when needed: each one takes the whole timeout.
         short = short_country_title(title)
-        picked = search_and_pick(short, None) if short else None
-    if picked is None:
-        raise AppException(
-            status_code=fastapi_status.HTTP_404_NOT_FOUND,
-            code=ErrorCode.NO_CANDIDATE,
-            detail="No release satisfies the pick rule for this scope.",
-        )
+        if short:
+            first, picked = picked, search_and_pick(short, None)
+            if isinstance(picked, MissReason):
+                picked = min(first, picked, key=list(MissReason).index)
+    if isinstance(picked, MissReason):
+        raise NoCandidateError(picked)
     return picked
 
 
@@ -406,6 +419,7 @@ def _search_grouped(
     alt_query: str | None,
     scope: TorrentSearchScope,
     absolute: int | None = None,
+    minimum_seeders: int | None = None,
 ) -> dict[str, list[TorrentResult]]:
     """The full torrent search for a scope, grouped by resolution: the primary
     query, the alternate spelling when it differs, and for movies the bare-title
@@ -422,9 +436,9 @@ def _search_grouped(
     _prefetch_patterns(client, queries, scope, absolute)
     batches: list[list[dict[str, Any]]] = []
     for q in queries:
-        batches.append(_search_pipeline(client, q, scope, absolute))
+        batches.append(_search_pipeline(client, q, scope, absolute, minimum_seeders))
         if scope.media_type is MediaType.MOVIE:
-            batches.append(_movie_bare_title_pass(client, q, scope))
+            batches.append(_movie_bare_title_pass(client, q, scope, minimum_seeders))
     # Each batch is ordered; the union is not, so exact scope matches and then
     # seeders are ranked once more across every spelling.
     union: list[dict[str, Any]] = sorted(
@@ -462,9 +476,10 @@ def _search_pipeline(
     query: str,
     scope: TorrentSearchScope,
     absolute: int | None = None,
+    minimum_seeders: int | None = None,
 ) -> list[dict[str, Any]]:
     raw_results: list[dict[str, Any]] = search_torrents(client, query, scope, absolute)
-    processed_results: list[dict[str, Any]] = filter_and_sort_results(raw_results)
+    processed_results: list[dict[str, Any]] = filter_and_sort_results(raw_results, minimum_seeders)
     language_results: list[dict[str, Any]] = annotate_and_filter(
         processed_results,
         target_code=config.target_language,
@@ -474,7 +489,10 @@ def _search_pipeline(
 
 
 def _movie_bare_title_pass(
-    client: qbittorrentapi.Client, query: str, scope: TorrentSearchScope
+    client: qbittorrentapi.Client,
+    query: str,
+    scope: TorrentSearchScope,
+    minimum_seeders: int | None = None,
 ) -> list[dict[str, Any]]:
     """Some plugins answer only the bare title, others only "Title YYYY", so a
     movie always searches both; bare-title hits count only when PTN dates
@@ -484,7 +502,7 @@ def _movie_bare_title_pass(
         return []
     title, year = split
     app_logger.info(f"Also searching '{title}' filtered to year {year}.")
-    return filter_by_year(_search_pipeline(client, title, scope), year)
+    return filter_by_year(_search_pipeline(client, title, scope, None, minimum_seeders), year)
 
 
 @router.get(

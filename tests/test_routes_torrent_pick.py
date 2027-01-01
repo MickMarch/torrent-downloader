@@ -5,6 +5,7 @@ from typing import Any
 
 import pytest
 from fastapi.testclient import TestClient
+from medialab_contracts import MissReason
 from pytest_mock import MockerFixture
 
 from torrent_downloader.core.config import config
@@ -485,3 +486,36 @@ class TestTheWholeSeries:
     @pytest.mark.parametrize("more", [{"season": 1}, {"media_type": "movie"}])
     def test_is_a_show_without_a_season(self, client: TestClient, more: dict[str, Any]) -> None:
         assert client.get(PICK_URL, params=self.PARAMS | more).status_code == 422
+
+
+class TestWhyNothing:
+    RARE = _make_torrent("The.Wire.S02E05.1080p.WEB", 2, "magnet:?xt=urn:btih:eee")
+    LOW = _make_torrent("The.Wire.S02E05.480p.WEB", 90, "magnet:?xt=urn:btih:fff")
+
+    def _search(self, mocker: MockerFixture, *found: list[dict[str, Any]]) -> None:
+        mocker.patch(f"{SEARCH_ROUTER}.get_torrent_client", return_value=mocker.MagicMock())
+        mocker.patch(f"{SEARCH_ROUTER}.run_pattern_searches", return_value={})
+        mocker.patch(f"{SEARCH_ROUTER}.search_torrents", side_effect=found)
+
+    def test_a_copy_below_the_configured_minimum_is_a_reason(
+        self, client: TestClient, mocker: MockerFixture
+    ) -> None:
+        self._search(mocker, [self.RARE, self.LOW])
+        response = client.get(PICK_URL, params=EPISODE_PARAMS)
+        assert response.status_code == 404
+        assert response.json()["reason"] == MissReason.FEW_SHARERS.value
+
+    def test_a_request_cannot_go_below_the_configured_minimum(
+        self, client: TestClient, mocker: MockerFixture
+    ) -> None:
+        self._search(mocker, [self.RARE])
+        response = client.get(PICK_URL, params={**EPISODE_PARAMS, "min_seeders": 1})
+        assert response.status_code == 404
+
+    def test_the_nearest_miss_of_both_searches(
+        self, client: TestClient, mocker: MockerFixture
+    ) -> None:
+        mocker.patch(f"{SEARCH_ROUTER}.short_country_title", return_value="wire")
+        self._search(mocker, [self.RARE], [])
+        response = client.get(PICK_URL, params={**EPISODE_PARAMS, "title": "The Wire"})
+        assert response.json()["reason"] == MissReason.FEW_SHARERS.value

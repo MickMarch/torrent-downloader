@@ -2,7 +2,8 @@
 
 from enum import Enum
 
-from medialab_contracts import CommonErrorCode
+from fastapi import status as fastapi_status
+from medialab_contracts import CommonErrorCode, MissReason
 
 
 class ErrorCode(str, Enum):
@@ -32,3 +33,15 @@ class AppException(Exception):
         self.status_code = status_code
         self.code = code
         self.detail = detail
+
+
+class NoCandidateError(AppException):
+    """A search that took no copy, and why."""
+
+    def __init__(self, reason: MissReason) -> None:
+        super().__init__(
+            status_code=fastapi_status.HTTP_404_NOT_FOUND,
+            code=ErrorCode.NO_CANDIDATE,
+            detail="No release satisfies the pick rule for this scope.",
+        )
+        self.reason = reason

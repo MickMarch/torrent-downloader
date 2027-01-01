@@ -16,6 +16,7 @@ from medialab_contracts import (
     CREDENTIAL_QB_API_KEY,
     PICK_RESOLUTIONS,
     MediaType,
+    MissReason,
     ReleaseQuality,
     TorrentSearchProgress,
     TorrentSearchScope,
@@ -705,15 +706,19 @@ def is_addable_source(file_url: str) -> bool:
     return file_url.startswith(MAGNET_URL_PREFIX) or file_url.startswith(HTTP_URL_PREFIX)
 
 
-def filter_and_sort_results(results: list[dict[str, Any]]) -> list[dict[str, Any]]:
-    """Filters by minimum seeders, keeps addable sources, sorts by seeders descending."""
+def filter_and_sort_results(
+    results: list[dict[str, Any]], minimum_seeders: int | None = None
+) -> list[dict[str, Any]]:
+    """Filters by minimum seeders, the configured ones unless given, keeps addable
+    sources, sorts by seeders descending."""
+    floor: int = config.minimum_seeders if minimum_seeders is None else minimum_seeders
     filtered: list[dict[str, Any]] = []
 
     for res in results:
         file_url: str = res.get("fileUrl", "")
         seed_count: int = res.get("nbSeeders", EMPTY_SEEDER_COUNT)
 
-        has_enough_seeds: bool = seed_count >= config.minimum_seeders
+        has_enough_seeds: bool = seed_count >= floor
 
         if has_enough_seeds and is_addable_source(file_url):
             filtered.append(res)
@@ -823,7 +828,7 @@ def pick_best(
     exclude: Iterable[str] = (),
     not_before: date | None = None,
     whole_series_of: int | None = None,
-) -> TorrentResult | None:
+) -> TorrentResult | MissReason:
     """The automatic pick rule over grouped search results.
 
     Pure: no I/O and ``grouped`` is not modified. In order: only releases
@@ -836,7 +841,7 @@ def pick_best(
     the ``resolution`` bucket or failing that, with ``fallback``, each lower
     bucket in ``PICK_RESOLUTION_ORDER`` (``Other`` only for a capture, which
     often names no resolution), then the most seeded release,
-    ties broken by the larger file. ``None`` when nothing qualifies.
+    ties broken by the larger file. When nothing qualifies, why: the nearest miss.
     With ``absolute``, an episode also matches a fansub name carrying that
     absolute number; ``prefer_multi_audio`` ranks multi audio releases first
     inside a bucket, never past the seeder floor. ``exclude`` holds the
@@ -874,17 +879,29 @@ def pick_best(
     wants_capture = quality is ReleaseQuality.CAPTURE
     if wants_capture and fallback:
         buckets = (*buckets, RES_GROUP_OTHER)
-    for bucket in buckets:
-        candidates: list[TorrentResult] = [
+
+    def copies(bucket: str) -> list[TorrentResult]:
+        return [
             result
             for result in grouped.get(bucket, [])
-            if result.nbSeeders >= min_seeders
-            and targets(result.fileName)
-            and not is_left_out(result)
+            if targets(result.fileName)
             and not is_too_old(result)
             and result.titleMatch is not False
             and is_pre_release(result.fileName) is wants_capture
         ]
+
+    for bucket in buckets:
+        candidates = [
+            result
+            for result in copies(bucket)
+            if result.nbSeeders >= min_seeders and not is_left_out(result)
+        ]
         if candidates:
             return max(candidates, key=rank)
-    return None
+    accepted = [result for bucket in buckets for result in copies(bucket)]
+    every = [result for bucket in grouped for result in copies(bucket)]
+    if not all(map(is_left_out, accepted)):
+        return MissReason.FEW_SHARERS
+    if not all(map(is_left_out, every)):
+        return MissReason.OTHER_QUALITY
+    return MissReason.FAILED_BEFORE if every else MissReason.NOT_LISTED

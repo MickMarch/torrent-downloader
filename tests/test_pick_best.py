@@ -1,7 +1,9 @@
 """Unit tests for the automatic pick rule over grouped search results."""
 
+from typing import Any
+
 import pytest
-from medialab_contracts import PICK_RESOLUTIONS, ReleaseQuality
+from medialab_contracts import PICK_RESOLUTIONS, MissReason, ReleaseQuality
 
 from torrent_downloader.schemas.torrents import TorrentResult
 from torrent_downloader.services.qbittorrent import (
@@ -13,13 +15,18 @@ from torrent_downloader.services.qbittorrent import (
     is_exact_season_pack,
     is_movie_release,
     is_pre_release,
-    pick_best,
 )
+from torrent_downloader.services.qbittorrent import pick_best as pick_or_reason
 
 SEASON = 2
 EPISODE = 5
 NO_FLOOR = 0
 HIGH_FLOOR = 100
+
+
+def pick_best(grouped: dict[str, list[TorrentResult]], **kwargs: Any) -> TorrentResult | None:
+    picked = pick_or_reason(grouped, **kwargs)
+    return None if isinstance(picked, MissReason) else picked
 
 
 def _result(name: str, seeders: int = 50, size: int = 1_000_000_000) -> TorrentResult:
@@ -474,3 +481,43 @@ class TestLeftOut:
     def test_nothing_left_out_picks_the_best(self) -> None:
         picked = self._best(["", "another"])
         assert picked is not None and picked.fileName.endswith("BAD")
+
+
+class TestWhyNothing:
+    EPISODE_1080 = "The.Wire.S02E05.1080p.WEB"
+    EPISODE_480 = "The.Wire.S02E05.480p.WEB"
+
+    def _why(
+        self, grouped: dict[str, list[TorrentResult]], **kwargs: Any
+    ) -> TorrentResult | MissReason:
+        rule = {"resolution": RES_GROUP_1080, "min_seeders": HIGH_FLOOR, **kwargs}
+        return pick_or_reason(grouped, season=SEASON, episode=EPISODE, **rule)
+
+    def test_nothing_is_listed(self) -> None:
+        other = {RES_GROUP_1080: [_result("The.Wire.S02E04.1080p.WEB", seeders=900)]}
+        assert self._why({}) is MissReason.NOT_LISTED
+        assert self._why(other) is MissReason.NOT_LISTED
+
+    def test_too_few_share_it(self) -> None:
+        grouped = {RES_GROUP_1080: [_result(self.EPISODE_1080, seeders=1)]}
+        assert self._why(grouped) is MissReason.FEW_SHARERS
+
+    def test_only_another_quality(self) -> None:
+        below = {RES_GROUP_OTHER: [_result(self.EPISODE_480, seeders=900)]}
+        above = {RES_GROUP_4K: [_result("The.Wire.S02E05.2160p.WEB", seeders=900)]}
+        assert self._why(below) is MissReason.OTHER_QUALITY
+        assert self._why(above) is MissReason.OTHER_QUALITY
+
+    def test_the_nearest_miss_wins(self) -> None:
+        grouped = {
+            RES_GROUP_1080: [_result(self.EPISODE_1080, seeders=1)],
+            RES_GROUP_OTHER: [_result(self.EPISODE_480, seeders=900)],
+        }
+        assert self._why(grouped) is MissReason.FEW_SHARERS
+
+    def test_only_the_copy_that_failed(self) -> None:
+        failed = {RES_GROUP_1080: [_result(self.EPISODE_1080, seeders=900)]}
+        with_low = {**failed, RES_GROUP_OTHER: [_result(self.EPISODE_480)]}
+        left_out = [self.EPISODE_1080]
+        assert self._why(failed, exclude=left_out) is MissReason.FAILED_BEFORE
+        assert self._why(with_low, exclude=left_out) is MissReason.OTHER_QUALITY
