@@ -10,7 +10,7 @@ from pytest_mock import MockerFixture
 
 from torrent_downloader.core.config import config
 from torrent_downloader.core.constants import PickFallback
-from torrent_downloader.core.errors import ErrorCode
+from torrent_downloader.core.errors import AppException, ErrorCode
 from torrent_downloader.routers import search as search_module
 from torrent_downloader.schemas.torrents import TorrentResult
 from torrent_downloader.services.tmdb import ShowIdentity, TmdbUnavailableError
@@ -447,9 +447,9 @@ class TestTheRightShow:
         queries = [call.args[0] for call in search_module._search_grouped.call_args_list]  # type: ignore[attr-defined]
         assert queries == ["Love Island USA", "Love Island US"]
 
-    @pytest.mark.parametrize(("short_seeders", "taken"), [(50, 50), (1, 2)])
+    @pytest.mark.parametrize(("short_seeders", "taken"), [(50, 50), (3, 2), (None, 2)])
     def test_few_sharers_do_not_hide_a_better_copy_under_the_short_title(
-        self, client: TestClient, mocker: MockerFixture, short_seeders: int, taken: int
+        self, client: TestClient, mocker: MockerFixture, short_seeders: int | None, taken: int
     ) -> None:
         mocker.patch(
             f"{SEARCH_ROUTER}.get_show_identity",
@@ -462,9 +462,9 @@ class TestTheRightShow:
             )
             return {"1080p": [result]}
 
-        mocker.patch.object(
-            search_module, "_search_grouped", side_effect=[found(2), found(short_seeders)]
-        )
+        away = AppException(503, ErrorCode.INTERNAL_ERROR, "away")
+        second = away if short_seeders is None else found(short_seeders)
+        mocker.patch.object(search_module, "_search_grouped", side_effect=[found(2), second])
         params = {**USA_PARAMS, "any_seeders": True}
         assert client.get(PICK_URL, params=params).json()["nbSeeders"] == taken
 
