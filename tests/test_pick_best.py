@@ -266,6 +266,9 @@ class TestPreReleaseRule:
             "Dune.2026.PDVD",
             "Dune (2026) 720p HC DCPRip AAC5 1",
             "Dune.2026.DCP-Rip.1080p",
+            "Dune.2026.WORKPRINT.x264",
+            "Dune.2026.THEATER.RIP.720p",
+            "Dune 2026 HQ S-Print 720p",
         ):
             assert is_pre_release(name), name
 
@@ -521,3 +524,57 @@ class TestWhyNothing:
         left_out = [self.EPISODE_1080]
         assert self._why(failed, exclude=left_out) is MissReason.FAILED_BEFORE
         assert self._why(with_low, exclude=left_out) is MissReason.OTHER_QUALITY
+
+
+class TestAskedForByHand:
+    HD = _result("Severance.S02E05.720p.WEB", seeders=3)
+    SD = _result("Severance.S02E05.480p.WEB", seeders=20)
+    UNNAMED = _result("Severance S02E05 HDTV", seeders=2)
+    DEAD = _result("Severance.S02E05.1080p.WEB", seeders=0)
+
+    def _ask(self, **options: bool) -> TorrentResult | MissReason:
+        grouped = {
+            RES_GROUP_1080: [self.DEAD],
+            RES_GROUP_720: [self.HD],
+            RES_GROUP_OTHER: [self.SD, self.UNNAMED],
+        }
+        return pick_or_reason(
+            grouped, season=2, episode=5, resolution=RES_GROUP_1080, min_seeders=10, **options
+        )
+
+    def test_neither_unless_asked_for(self) -> None:
+        assert self._ask() is MissReason.FEW_SHARERS
+
+    def test_lower_quality_keeps_the_minimum(self) -> None:
+        assert self._ask(lower_quality=True) is self.SD
+
+    def test_few_sharers_stay_in_the_usual_quality(self) -> None:
+        assert self._ask(any_seeders=True) is self.HD
+
+    def test_enough_sharers_come_before_quality(self) -> None:
+        assert self._ask(lower_quality=True, any_seeders=True) is self.SD
+
+    def test_what_nobody_shares_is_never_taken(self) -> None:
+        grouped = {RES_GROUP_1080: [self.DEAD]}
+        picked = pick_or_reason(
+            grouped,
+            season=2,
+            episode=5,
+            resolution=RES_GROUP_1080,
+            min_seeders=10,
+            any_seeders=True,
+        )
+        assert picked is MissReason.FEW_SHARERS
+
+    def test_lower_quality_comes_after_a_good_copy(self) -> None:
+        good = _result("Severance.S02E05.720p.GOOD", seeders=11)
+        grouped = {RES_GROUP_720: [good], RES_GROUP_OTHER: [self.SD]}
+        picked = pick_or_reason(
+            grouped,
+            season=2,
+            episode=5,
+            resolution=RES_GROUP_1080,
+            min_seeders=10,
+            lower_quality=True,
+        )
+        assert picked is good

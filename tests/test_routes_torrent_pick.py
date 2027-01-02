@@ -10,8 +10,9 @@ from pytest_mock import MockerFixture
 
 from torrent_downloader.core.config import config
 from torrent_downloader.core.constants import PickFallback
-from torrent_downloader.core.errors import ErrorCode
+from torrent_downloader.core.errors import AppException, ErrorCode
 from torrent_downloader.routers import search as search_module
+from torrent_downloader.schemas.torrents import TorrentResult
 from torrent_downloader.services.tmdb import ShowIdentity, TmdbUnavailableError
 
 PICK_URL = "/api/v1/search/torrents/pick"
@@ -446,6 +447,27 @@ class TestTheRightShow:
         queries = [call.args[0] for call in search_module._search_grouped.call_args_list]  # type: ignore[attr-defined]
         assert queries == ["Love Island USA", "Love Island US"]
 
+    @pytest.mark.parametrize(("short_seeders", "taken"), [(50, 50), (3, 2), (None, 2)])
+    def test_few_sharers_do_not_hide_a_better_copy_under_the_short_title(
+        self, client: TestClient, mocker: MockerFixture, short_seeders: int | None, taken: int
+    ) -> None:
+        mocker.patch(
+            f"{SEARCH_ROUTER}.get_show_identity",
+            return_value=ShowIdentity(names=["Love Island USA"], countries=["US"]),
+        )
+
+        def found(seeders: int) -> dict:
+            result = TorrentResult.model_validate(
+                _uploaded("Love Island US S06E01 1080p", None) | {"nbSeeders": seeders}
+            )
+            return {"1080p": [result]}
+
+        away = AppException(503, ErrorCode.INTERNAL_ERROR, "away")
+        second = away if short_seeders is None else found(short_seeders)
+        mocker.patch.object(search_module, "_search_grouped", side_effect=[found(2), second])
+        params = {**USA_PARAMS, "any_seeders": True}
+        assert client.get(PICK_URL, params=params).json()["nbSeeders"] == taken
+
     def test_without_an_answer_from_tmdb_nothing_is_picked(
         self, client: TestClient, mocker: MockerFixture
     ) -> None:
@@ -519,3 +541,18 @@ class TestWhyNothing:
         self._search(mocker, [self.RARE], [])
         response = client.get(PICK_URL, params={**EPISODE_PARAMS, "title": "The Wire"})
         assert response.json()["reason"] == MissReason.FEW_SHARERS.value
+
+
+def test_few_sharers_and_lower_quality_only_on_request(
+    client: TestClient, mocker: MockerFixture
+) -> None:
+    few = {**EXACT_720, "nbSeeders": 1}
+    _patch_pipeline(mocker, [few])
+    assert client.get(PICK_URL, params=EPISODE_PARAMS).status_code == 404
+    taken = client.get(PICK_URL, params={**EPISODE_PARAMS, "any_seeders": True})
+    assert taken.json()["fileName"] == few["fileName"]
+    unnamed = {**EXACT_720, "fileName": EXACT_720["fileName"].replace("720p", "480p")}
+    _patch_pipeline(mocker, [unnamed])
+    assert client.get(PICK_URL, params=EPISODE_PARAMS).status_code == 404
+    taken = client.get(PICK_URL, params={**EPISODE_PARAMS, "lower_quality": True})
+    assert taken.json()["fileName"] == unnamed["fileName"]

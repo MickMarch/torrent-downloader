@@ -299,6 +299,8 @@ def api_pick_torrent(
     tmdb_id: int | None = None,
     aired: date | None = None,
     whole_series_of: int | None = Query(default=None, ge=WHOLE_SERIES_SEASONS_MIN),
+    lower_quality: bool = False,
+    any_seeders: bool = False,
 ) -> TorrentResult:
     """The same search as ``/torrents`` for one episode, one season's pack
     when ``episode`` is unset, or a movie when ``media_type`` is ``movie``,
@@ -317,7 +319,9 @@ def api_pick_torrent(
     release that names a country it is not from is refused. ``aired`` refuses
     what was uploaded well before that day. ``whole_series_of`` asks for one
     release with all of a show's seasons, of which there are that many.
-    The configured minimum of seeders is a floor under ``min_seeders``. A 404 says
+    ``lower_quality`` also takes what is below every bucket or names no resolution.
+    The configured minimum of seeders is a floor under ``min_seeders``, unless
+    ``any_seeders`` takes what lists at least one when nothing else does. A 404 says
     with ``reason`` what was nearest to being taken.
     """
     if resolution not in PICK_RESOLUTION_ORDER:
@@ -399,16 +403,30 @@ def api_pick_torrent(
             exclude=exclude,
             not_before=aired - UPLOAD_BEFORE_AIR_MARGIN if aired is not None else None,
             whole_series_of=whole_series_of,
+            lower_quality=lower_quality,
+            any_seeders=any_seeders,
         )
 
     picked = search_and_pick(query, alt_query)
-    if isinstance(picked, MissReason) and title and media_type is MediaType.SHOW:
+    enough = max(floor, min_seeders or 0)
+    is_poor = isinstance(picked, MissReason) or picked.nbSeeders < enough
+    if is_poor and title and media_type is MediaType.SHOW:
         # A second search only when needed: each one takes the whole timeout.
         short = short_country_title(title)
         if short:
-            first, picked = picked, search_and_pick(short, None)
-            if isinstance(picked, MissReason):
-                picked = min(first, picked, key=list(MissReason).index)
+            first = picked
+            try:
+                picked = search_and_pick(short, None)
+            except AppException:
+                if isinstance(first, MissReason):
+                    raise
+                return first
+            if isinstance(first, MissReason):
+                if isinstance(picked, MissReason):
+                    picked = min(first, picked, key=list(MissReason).index)
+            elif isinstance(picked, MissReason) or picked.nbSeeders < enough:
+                # Neither has enough, and the first has the whole title.
+                picked = first
     if isinstance(picked, MissReason):
         raise NoCandidateError(picked)
     return picked

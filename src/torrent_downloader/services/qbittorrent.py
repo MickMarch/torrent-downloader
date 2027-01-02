@@ -90,11 +90,14 @@ RES_GROUP_OTHER: str = "Other"
 # through to the next lower bucket when the requested one is empty and never
 # reaches ``Other``.
 PICK_RESOLUTION_ORDER: tuple[str, ...] = PICK_RESOLUTIONS
+_ANY_SEEDERS: int = 1
+"""The least that a pick of few sharers accepts."""
 # PTN quality values for theatrical captures and pre-release screeners. An
 # automatic pick never takes one; manual search still lists them.
 PRE_RELEASE_QUALITIES: frozenset[str] = frozenset({"Cam", "Telesync", "Telecine", "Screener"})
 _PRE_RELEASE_MISSED_BY_PTN = re.compile(
     r"\b(?:dcp[ ._-]?rip|(?:hq[ ._-]?cam|pre[ ._-]?dvd|pdvd|hd[ ._-]?t[sc])(?:[ ._-]?rip)?"
+    r"|work[ ._-]?print|theat(?:er|re)[ ._-]?rip|hq[ ._-]?s[ ._-]?print"
     r"|ts[ ._-]?rip|web[ ._-]?scr(?:eener)?)\b",
     re.IGNORECASE,
 )
@@ -828,6 +831,8 @@ def pick_best(
     exclude: Iterable[str] = (),
     not_before: date | None = None,
     whole_series_of: int | None = None,
+    lower_quality: bool = False,
+    any_seeders: bool = False,
 ) -> TorrentResult | MissReason:
     """The automatic pick rule over grouped search results.
 
@@ -847,6 +852,9 @@ def pick_best(
     inside a bucket, never past the seeder floor. ``exclude`` holds the
     info-hashes and release names of copies that are never picked. A release
     uploaded before ``not_before`` is another show's; without a date it stays.
+    Two things that only somebody can ask for: ``lower_quality`` also takes what is
+    in no bucket of the order, after everything that is, and ``any_seeders``
+    what lists at least one seeder, when nothing has ``min_seeders``.
     """
     left_out = {text.strip().casefold() for text in exclude if text.strip()}
 
@@ -877,7 +885,7 @@ def pick_best(
     start: int = PICK_RESOLUTION_ORDER.index(resolution)
     buckets = PICK_RESOLUTION_ORDER[start:] if fallback else (resolution,)
     wants_capture = quality is ReleaseQuality.CAPTURE
-    if wants_capture and fallback:
+    if (wants_capture and fallback) or lower_quality:
         buckets = (*buckets, RES_GROUP_OTHER)
 
     def copies(bucket: str) -> list[TorrentResult]:
@@ -890,14 +898,15 @@ def pick_best(
             and is_pre_release(result.fileName) is wants_capture
         ]
 
-    for bucket in buckets:
-        candidates = [
-            result
-            for result in copies(bucket)
-            if result.nbSeeders >= min_seeders and not is_left_out(result)
-        ]
-        if candidates:
-            return max(candidates, key=rank)
+    for least in (min_seeders, _ANY_SEEDERS) if any_seeders else (min_seeders,):
+        for bucket in buckets:
+            candidates = [
+                result
+                for result in copies(bucket)
+                if result.nbSeeders >= least and not is_left_out(result)
+            ]
+            if candidates:
+                return max(candidates, key=rank)
     accepted = [result for bucket in buckets for result in copies(bucket)]
     every = [result for bucket in grouped for result in copies(bucket)]
     if not all(map(is_left_out, accepted)):

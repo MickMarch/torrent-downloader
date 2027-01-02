@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- `GET /search/torrents/pick` takes `lower_quality` (also below 720p or no resolution in the name) and `any_seeders` (at least one, when nothing has the minimum), for when somebody asks for it (MickMarch/medialab#286).
+
 ## [1.42.0] - 2027-01-01
 
 ### Added
