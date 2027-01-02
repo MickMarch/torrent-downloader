@@ -266,6 +266,9 @@ class TestPreReleaseRule:
             "Dune.2026.PDVD",
             "Dune (2026) 720p HC DCPRip AAC5 1",
             "Dune.2026.DCP-Rip.1080p",
+            "Dune.2026.WORKPRINT.x264",
+            "Dune.2026.THEATER.RIP.720p",
+            "Dune 2026 HQ S-Print 720p",
         ):
             assert is_pre_release(name), name
 

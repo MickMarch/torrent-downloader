@@ -97,6 +97,7 @@ _ANY_SEEDERS: int = 1
 PRE_RELEASE_QUALITIES: frozenset[str] = frozenset({"Cam", "Telesync", "Telecine", "Screener"})
 _PRE_RELEASE_MISSED_BY_PTN = re.compile(
     r"\b(?:dcp[ ._-]?rip|(?:hq[ ._-]?cam|pre[ ._-]?dvd|pdvd|hd[ ._-]?t[sc])(?:[ ._-]?rip)?"
+    r"|work[ ._-]?print|theat(?:er|re)[ ._-]?rip|hq[ ._-]?s[ ._-]?print"
     r"|ts[ ._-]?rip|web[ ._-]?scr(?:eener)?)\b",
     re.IGNORECASE,
 )

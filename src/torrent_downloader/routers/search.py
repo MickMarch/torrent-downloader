@@ -408,13 +408,18 @@ def api_pick_torrent(
         )
 
     picked = search_and_pick(query, alt_query)
-    if isinstance(picked, MissReason) and title and media_type is MediaType.SHOW:
+    has_few = not isinstance(picked, MissReason) and picked.nbSeeders < max(floor, min_seeders or 0)
+    if (isinstance(picked, MissReason) or has_few) and title and media_type is MediaType.SHOW:
         # A second search only when needed: each one takes the whole timeout.
         short = short_country_title(title)
         if short:
             first, picked = picked, search_and_pick(short, None)
-            if isinstance(picked, MissReason):
+            if isinstance(first, MissReason) and isinstance(picked, MissReason):
                 picked = min(first, picked, key=list(MissReason).index)
+            elif not isinstance(first, MissReason) and (
+                isinstance(picked, MissReason) or picked.nbSeeders <= first.nbSeeders
+            ):
+                picked = first
     if isinstance(picked, MissReason):
         raise NoCandidateError(picked)
     return picked
