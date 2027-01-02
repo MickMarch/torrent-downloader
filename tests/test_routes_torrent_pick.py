@@ -519,3 +519,18 @@ class TestWhyNothing:
         self._search(mocker, [self.RARE], [])
         response = client.get(PICK_URL, params={**EPISODE_PARAMS, "title": "The Wire"})
         assert response.json()["reason"] == MissReason.FEW_SHARERS.value
+
+
+def test_few_sharers_and_lower_quality_only_on_request(
+    client: TestClient, mocker: MockerFixture
+) -> None:
+    few = {**EXACT_720, "nbSeeders": 1}
+    _patch_pipeline(mocker, [few])
+    assert client.get(PICK_URL, params=EPISODE_PARAMS).status_code == 404
+    taken = client.get(PICK_URL, params={**EPISODE_PARAMS, "any_seeders": True})
+    assert taken.json()["fileName"] == few["fileName"]
+    unnamed = {**EXACT_720, "fileName": EXACT_720["fileName"].replace("720p", "480p")}
+    _patch_pipeline(mocker, [unnamed])
+    assert client.get(PICK_URL, params=EPISODE_PARAMS).status_code == 404
+    taken = client.get(PICK_URL, params={**EPISODE_PARAMS, "lower_quality": True})
+    assert taken.json()["fileName"] == unnamed["fileName"]
